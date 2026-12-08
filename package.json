@@ -1,0 +1,26 @@
+{
+  "name": "agent-harness",
+  "private": true,
+  "version": "0.0.0",
+  "description": "A small TypeScript agent harness built for study and experimentation. Not intended for production use.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -b",
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^22.18.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
