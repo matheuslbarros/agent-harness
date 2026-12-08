@@ -96,12 +96,17 @@ export class OpenAIProvider implements ModelProvider {
 
 export interface CreateOpenAIProviderOptions extends Omit<OpenAIProviderOptions, "openStream"> {
   readonly apiKey?: string;
+  /** For tests or an OpenAI-compatible server. */
+  readonly baseURL?: string;
 }
 
 /** Builds a provider on the real SDK. The key falls back to OPENAI_API_KEY. */
 export function createOpenAIProvider(options: CreateOpenAIProviderOptions = {}): OpenAIProvider {
-  const { apiKey, ...rest } = options;
-  const client = new OpenAI(apiKey === undefined ? {} : { apiKey });
+  const { apiKey, baseURL, ...rest } = options;
+  const client = new OpenAI({
+    ...(apiKey === undefined ? {} : { apiKey }),
+    ...(baseURL === undefined ? {} : { baseURL }),
+  });
   return new OpenAIProvider({
     ...rest,
     openStream: (params) => client.responses.stream(params),

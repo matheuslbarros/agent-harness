@@ -9,6 +9,7 @@
     "apps/*"
   ],
   "scripts": {
+    "start": "node apps/cli/src/main.ts",
     "test": "vitest run",
     "typecheck": "tsc -b",
     "lint": "biome check .",

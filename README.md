@@ -6,22 +6,22 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 
 ## Status
 
-| #   | Milestone                | State                                                                    |
-| --- | ------------------------ | ------------------------------------------------------------------------ |
-| 0   | Scaffold                 | Repo, configs and README done; first live OpenAI call waits for packages |
-| 1   | Loop on a fake provider  | Done: 14 tests, no API calls                                             |
-| 2   | OpenAI provider and CLI  | Next                                                                     |
-| 3   | Anthropic provider       |                                                                          |
-| 4   | Read tools               |                                                                          |
-| 5   | Writes with permission   |                                                                          |
-| 6   | Planning (`write_todos`) |                                                                          |
-| 7   | Skills                   |                                                                          |
-| 8   | Memory                   |                                                                          |
-| 9   | Memory reflection        |                                                                          |
-| 10  | Subagents                |                                                                          |
-| 11  | Context management       |                                                                          |
-| 12  | MCP tools                |                                                                          |
-| 13  | Ship it                  |                                                                          |
+| #   | Milestone                | State                                                      |
+| --- | ------------------------ | ---------------------------------------------------------- |
+| 0   | Scaffold                 | Done, except a first live OpenAI call (needs an API key)   |
+| 1   | Loop on a fake provider  | Done: 14 tests, no API calls                               |
+| 2   | OpenAI provider and CLI  | Built and tested offline; not yet run against the live API |
+| 3   | Anthropic provider       | Next                                                       |
+| 4   | Read tools               |                                                            |
+| 5   | Writes with permission   |                                                            |
+| 6   | Planning (`write_todos`) |                                                            |
+| 7   | Skills                   |                                                            |
+| 8   | Memory                   |                                                            |
+| 9   | Memory reflection        |                                                            |
+| 10  | Subagents                |                                                            |
+| 11  | Context management       |                                                            |
+| 12  | MCP tools                |                                                            |
+| 13  | Ship it                  |                                                            |
 
 ## How it fits together
 
@@ -35,8 +35,9 @@ apps/cli ──input──▶ core: runTurn loop ──request──▶ ModelPro
 ```
 
 - **`packages/core`**: neutral item types, the `ModelProvider` interface, `runTurn`, the session, the event bus and a scripted `FakeProvider` for tests. No runtime dependencies.
-- **`packages/providers`** (milestone 2): one adapter per API that maps neutral items to and from that API.
-- **`packages/tools`**, **`packages/context`**, **`packages/mcp`**, **`apps/cli`**: added as their milestones land.
+- **`packages/providers`**: one adapter per API that maps neutral items to and from that API. The OpenAI adapter uses the Responses API with `store: false` and replays encrypted reasoning.
+- **`apps/cli`**: a terminal chat that streams the answer and prints token usage after each turn.
+- **`packages/tools`**, **`packages/context`**, **`packages/mcp`**: added as their milestones land.
 
 ## Rules the loop keeps
 
@@ -59,7 +60,16 @@ npm run typecheck
 npm run lint
 ```
 
-From milestone 2 you'll also need an OpenAI API key: copy `.env.example` to `.env` and fill in `OPENAI_API_KEY`.
+To chat, copy `.env.example` to `.env`, fill in `OPENAI_API_KEY`, then run:
+
+```sh
+npm start                          # gpt-6.2-astra, effort high
+npm start -- --effort low          # faster and cheaper
+npm start -- --model <model-id>    # another OpenAI model
+npm start -- --provider fake       # echoes you back, no API key or calls
+```
+
+In the chat, `/help` lists commands and `/exit` (or Ctrl+D) leaves. There are no tools yet, so the model can only talk.
 
 ## Project layout
 
@@ -68,6 +78,13 @@ packages/
   core/
     src/      types, loop, session, events, errors, fake provider
     test/     loop tests that run with no API calls
+  providers/
+    src/      OpenAI adapter
+    test/     adapter tests on sample responses, plus the real SDK against a local server
+apps/
+  cli/
+    src/      arguments, REPL, event rendering, echo provider
+    test/     CLI tests
 ```
 
 Relative imports use `.ts` extensions with `rewriteRelativeImportExtensions`, so the same files run under Vitest, Node's type stripping and `tsc`.

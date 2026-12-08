@@ -1,0 +1,54 @@
+import { parseArgs } from "node:util";
+import type { Effort } from "@harness/core";
+
+export type CliProvider = "openai" | "fake";
+
+export interface CliOptions {
+  readonly provider: CliProvider;
+  readonly model: string | undefined;
+  readonly effort: Effort;
+  readonly help: boolean;
+}
+
+export const USAGE = `Usage: npm start -- [options]
+
+Options:
+  --provider <name>   openai (default) or fake, which echoes you back with no API calls
+  --model <id>        model id, default gpt-6.2-astra for openai
+  --effort <level>    low, medium or high (default high)
+  --help              show this message
+
+In the chat, type /help for commands.`;
+
+export class UsageError extends Error {}
+
+export function parseCliArgs(argv: readonly string[]): CliOptions {
+  let values: { provider?: string; model?: string; effort?: string; help?: boolean };
+  try {
+    ({ values } = parseArgs({
+      args: [...argv],
+      options: {
+        provider: { type: "string" },
+        model: { type: "string" },
+        effort: { type: "string" },
+        help: { type: "boolean" },
+      },
+    }));
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  return {
+    provider: oneOf(values.provider ?? "openai", ["openai", "fake"], "--provider"),
+    model: values.model,
+    effort: oneOf(values.effort ?? "high", ["low", "medium", "high"], "--effort"),
+    help: values.help ?? false,
+  };
+}
+
+function oneOf<T extends string>(value: string, allowed: readonly T[], flag: string): T {
+  const match = allowed.find((option) => option === value);
+  if (match === undefined) {
+    throw new UsageError(`${flag} must be one of ${allowed.join(", ")}, not "${value}".`);
+  }
+  return match;
+}
