@@ -24,6 +24,7 @@ describe("parseCliArgs", () => {
   it("rejects unknown values and flags", () => {
     expect(() => parseCliArgs(["--effort", "max"])).toThrow(UsageError);
     expect(() => parseCliArgs(["--provider", "gemini"])).toThrow(UsageError);
+    expect(parseCliArgs(["--provider", "anthropic"]).provider).toBe("anthropic");
     expect(() => parseCliArgs(["--verbose"])).toThrow(UsageError);
   });
 });

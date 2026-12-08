@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import type { Effort } from "@harness/core";
 
-export type CliProvider = "openai" | "fake";
+export type CliProvider = "openai" | "anthropic" | "fake";
 
 export interface CliOptions {
   readonly provider: CliProvider;
@@ -13,8 +13,8 @@ export interface CliOptions {
 export const USAGE = `Usage: npm start -- [options]
 
 Options:
-  --provider <name>   openai (default) or fake, which echoes you back with no API calls
-  --model <id>        model id, default gpt-6.2-astra for openai
+  --provider <name>   openai (default), anthropic, or fake, which echoes you back with no API calls
+  --model <id>        model id; defaults are gpt-6.2-astra and claude-opus-5-5
   --effort <level>    low, medium or high (default high)
   --help              show this message
 
@@ -38,7 +38,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
   return {
-    provider: oneOf(values.provider ?? "openai", ["openai", "fake"], "--provider"),
+    provider: oneOf(values.provider ?? "openai", ["openai", "anthropic", "fake"], "--provider"),
     model: values.model,
     effort: oneOf(values.effort ?? "high", ["low", "medium", "high"], "--effort"),
     help: values.help ?? false,

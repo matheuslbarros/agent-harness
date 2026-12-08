@@ -6,22 +6,22 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 
 ## Status
 
-| #   | Milestone                | State                                                      |
-| --- | ------------------------ | ---------------------------------------------------------- |
-| 0   | Scaffold                 | Done, except a first live OpenAI call (needs an API key)   |
-| 1   | Loop on a fake provider  | Done: 14 tests, no API calls                               |
-| 2   | OpenAI provider and CLI  | Built and tested offline; not yet run against the live API |
-| 3   | Anthropic provider       | Next                                                       |
-| 4   | Read tools               |                                                            |
-| 5   | Writes with permission   |                                                            |
-| 6   | Planning (`write_todos`) |                                                            |
-| 7   | Skills                   |                                                            |
-| 8   | Memory                   |                                                            |
-| 9   | Memory reflection        |                                                            |
-| 10  | Subagents                |                                                            |
-| 11  | Context management       |                                                            |
-| 12  | MCP tools                |                                                            |
-| 13  | Ship it                  |                                                            |
+| #   | Milestone                | State                                                                 |
+| --- | ------------------------ | --------------------------------------------------------------------- |
+| 0   | Scaffold                 | Done, except a first live OpenAI call (needs an API key)              |
+| 1   | Loop on a fake provider  | Done: 14 tests, no API calls                                          |
+| 2   | OpenAI provider and CLI  | Built and tested offline; not yet run against the live API            |
+| 3   | Anthropic provider       | Built and tested offline with shared contract tests; not yet run live |
+| 4   | Read tools               | Next                                                                  |
+| 5   | Writes with permission   |                                                                       |
+| 6   | Planning (`write_todos`) |                                                                       |
+| 7   | Skills                   |                                                                       |
+| 8   | Memory                   |                                                                       |
+| 9   | Memory reflection        |                                                                       |
+| 10  | Subagents                |                                                                       |
+| 11  | Context management       |                                                                       |
+| 12  | MCP tools                |                                                                       |
+| 13  | Ship it                  |                                                                       |
 
 ## How it fits together
 
@@ -35,7 +35,7 @@ apps/cli ──input──▶ core: runTurn loop ──request──▶ ModelPro
 ```
 
 - **`packages/core`**: neutral item types, the `ModelProvider` interface, `runTurn`, the session, the event bus and a scripted `FakeProvider` for tests. No runtime dependencies.
-- **`packages/providers`**: one adapter per API that maps neutral items to and from that API. The OpenAI adapter uses the Responses API with `store: false` and replays encrypted reasoning.
+- **`packages/providers`**: one adapter per API that maps neutral items to and from that API. The OpenAI adapter uses the Responses API with `store: false` and replays encrypted reasoning. The Anthropic adapter uses the Messages API with adaptive thinking, automatic prompt caching and server-side refusal fallbacks (a declined request is retried on a fallback model the API picks), and replays thinking blocks unchanged. Both pass the same contract tests.
 - **`apps/cli`**: a terminal chat that streams the answer and prints token usage after each turn.
 - **`packages/tools`**, **`packages/context`**, **`packages/mcp`**: added as their milestones land.
 
@@ -60,14 +60,17 @@ npm run typecheck
 npm run lint
 ```
 
-To chat, copy `.env.example` to `.env`, fill in `OPENAI_API_KEY`, then run:
+To chat, copy `.env.example` to `.env`, fill in the key for the provider you use, then run:
 
 ```sh
 npm start                          # gpt-6.2-astra, effort high
 npm start -- --effort low          # faster and cheaper
 npm start -- --model <model-id>    # another OpenAI model
+npm start -- --provider anthropic  # claude-opus-5-5
 npm start -- --provider fake       # echoes you back, no API key or calls
 ```
+
+For Anthropic, sign in with `ant auth login` or set `ANTHROPIC_API_KEY` in `.env`.
 
 In the chat, `/help` lists commands and `/exit` (or Ctrl+D) leaves. There are no tools yet, so the model can only talk.
 
@@ -79,8 +82,9 @@ packages/
     src/      types, loop, session, events, errors, fake provider
     test/     loop tests that run with no API calls
   providers/
-    src/      OpenAI adapter
-    test/     adapter tests on sample responses, plus the real SDK against a local server
+    src/      OpenAI and Anthropic adapters
+    test/     adapter tests on sample responses, shared contract tests, and each real SDK
+              against a local server
 apps/
   cli/
     src/      arguments, REPL, event rendering, echo provider

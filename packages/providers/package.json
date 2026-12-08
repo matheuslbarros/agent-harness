@@ -10,6 +10,7 @@
     }
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@harness/core": "*",
     "openai": "^7.71.0"
   },

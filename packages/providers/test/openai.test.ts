@@ -17,7 +17,7 @@ import {
   reasoningItem,
   refusalItem,
   textDeltas,
-} from "./fixtures.ts";
+} from "./openai-fixtures.ts";
 
 type Stream = ReturnType<typeof fakeStream>;
 

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type ModelProvider, Session } from "@harness/core";
-import { createOpenAIProvider } from "@harness/providers";
+import { createAnthropicProvider, createOpenAIProvider } from "@harness/providers";
 import { type CliOptions, parseCliArgs, USAGE, UsageError } from "./args.ts";
 import { EchoProvider } from "./echo-provider.ts";
 import { createRenderer } from "./render.ts";
@@ -35,7 +35,13 @@ async function main(): Promise<number> {
     return 1;
   }
 
-  const provider = createProvider(options);
+  let provider: ModelProvider;
+  try {
+    provider = createProvider(options);
+  } catch (error) {
+    console.error(`Could not start the ${options.provider} provider: ${errorMessage(error)}`);
+    return 1;
+  }
   const session = new Session({ provider, systemPrompt: SYSTEM_PROMPT, effort: options.effort });
   const write = (text: string) => process.stdout.write(text);
   session.events.on(createRenderer(write));
@@ -65,7 +71,16 @@ function createProvider(options: CliOptions): ModelProvider {
   if (options.provider === "fake") {
     return new EchoProvider();
   }
-  return createOpenAIProvider(options.model === undefined ? {} : { model: options.model });
+  const settings = options.model === undefined ? {} : { model: options.model };
+  if (options.provider === "anthropic") {
+    // Credentials come from ANTHROPIC_API_KEY or an `ant auth login` profile.
+    return createAnthropicProvider(settings);
+  }
+  return createOpenAIProvider(settings);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 // Reads .env from the repo root or the current folder, without overriding variables already set.
