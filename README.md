@@ -9,8 +9,8 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | # | Milestone | State |
 |---|---|---|
 | 0 | Scaffold | Repo, configs and README done; first live OpenAI call waits for packages |
-| 1 | Loop on a fake provider | Next |
-| 2 | OpenAI provider and CLI | |
+| 1 | Loop on a fake provider | Done: 14 tests, no API calls |
+| 2 | OpenAI provider and CLI | Next |
 | 3 | Anthropic provider | |
 | 4 | Read tools | |
 | 5 | Writes with permission | |
