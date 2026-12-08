@@ -4,6 +4,7 @@ import {
   type HarnessEvent,
   type ModelProvider,
   ProviderMismatchError,
+  runTurn,
   type ScriptStep,
   Session,
   type SessionOptions,
@@ -11,7 +12,6 @@ import {
   type ToolExecutor,
   ToolResultMismatchError,
   TruncatedToolCallError,
-  runTurn,
 } from "../src/index.ts";
 
 const readFileCall = { id: "call_1", name: "read_file", input: { path: "README.md" } };
@@ -74,11 +74,13 @@ describe("runTurn", () => {
   });
 
   it("sends the same system prompt, tools and effort on every call", async () => {
-    const tools = [{ name: "read_file", description: "Read a file", inputSchema: { type: "object" } }];
-    const { provider, session } = createSession(
-      [{ calls: [readFileCall] }, { text: "Done." }],
-      { tools, effort: "low" },
-    );
+    const tools = [
+      { name: "read_file", description: "Read a file", inputSchema: { type: "object" } },
+    ];
+    const { provider, session } = createSession([{ calls: [readFileCall] }, { text: "Done." }], {
+      tools,
+      effort: "low",
+    });
 
     await runTurn(session, "Read the README");
 

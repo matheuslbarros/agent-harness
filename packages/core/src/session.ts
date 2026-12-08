@@ -1,12 +1,5 @@
 import { EventBus, type HarnessEvent } from "./events.ts";
-import type {
-  Effort,
-  Item,
-  ModelProvider,
-  ToolCall,
-  ToolResult,
-  ToolSpec,
-} from "./types.ts";
+import type { Effort, Item, ModelProvider, ToolCall, ToolResult, ToolSpec } from "./types.ts";
 
 /** Runs one batch of tool calls and returns exactly one result per call, in the same order. */
 export type ToolExecutor = (calls: readonly ToolCall[], session: Session) => Promise<ToolResult[]>;
@@ -43,7 +36,9 @@ export class Session {
   constructor(options: SessionOptions) {
     this.provider = options.provider;
     this.systemPrompt = options.systemPrompt;
-    this.tools = Object.freeze([...(options.tools ?? [])].map((tool) => Object.freeze({ ...tool })));
+    this.tools = Object.freeze(
+      [...(options.tools ?? [])].map((tool) => Object.freeze({ ...tool })),
+    );
     this.effort = options.effort ?? "high";
     this.maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
     this.#executeTools = options.executeTools ?? rejectAllTools;
