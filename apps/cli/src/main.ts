@@ -4,13 +4,18 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type ModelProvider, Session } from "@harness/core";
 import { createAnthropicProvider, createOpenAIProvider } from "@harness/providers";
+import { createToolSet, readTools, Workspace } from "@harness/tools";
 import { type CliOptions, parseCliArgs, USAGE, UsageError } from "./args.ts";
 import { EchoProvider } from "./echo-provider.ts";
 import { createRenderer } from "./render.ts";
 import { runRepl } from "./repl.ts";
 
-const SYSTEM_PROMPT = `You are a helpful assistant running inside a small study harness.
-You have no tools yet, so answer from what you know and say when you're unsure.`;
+function buildSystemPrompt(workspace: Workspace): string {
+  return `You are a helpful assistant running inside a small study harness.
+You can read files in the workspace folder ${workspace.root} with read_file, ls, glob and grep.
+Paths are relative to that folder. You can't change files or run commands yet.
+Look at the files before you answer questions about them, and say when you're unsure.`;
+}
 
 async function main(): Promise<number> {
   let options: CliOptions;
@@ -42,12 +47,27 @@ async function main(): Promise<number> {
     console.error(`Could not start the ${options.provider} provider: ${errorMessage(error)}`);
     return 1;
   }
-  const session = new Session({ provider, systemPrompt: SYSTEM_PROMPT, effort: options.effort });
+  let workspace: Workspace;
+  try {
+    workspace = await Workspace.open(options.workspace ?? process.cwd());
+  } catch (error) {
+    console.error(`Could not open the workspace: ${errorMessage(error)}`);
+    return 1;
+  }
+  const tools = createToolSet(readTools(), { workspace });
+  const session = new Session({
+    provider,
+    systemPrompt: buildSystemPrompt(workspace),
+    tools: tools.specs,
+    executeTools: tools.execute,
+    effort: options.effort,
+  });
   const write = (text: string) => process.stdout.write(text);
   session.events.on(createRenderer(write));
 
   const model = "model" in provider ? ` ${String(provider.model)}` : "";
   console.log(`agent-harness (study project): ${provider.name}${model}, effort ${options.effort}`);
+  console.log(`Workspace (read-only): ${workspace.root}`);
   console.log("Type /help for commands.\n");
 
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: "> " });

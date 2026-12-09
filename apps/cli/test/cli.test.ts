@@ -11,14 +11,25 @@ describe("parseCliArgs", () => {
       provider: "openai",
       model: undefined,
       effort: "high",
+      workspace: undefined,
       help: false,
     });
   });
 
   it("reads every flag", () => {
     expect(
-      parseCliArgs(["--provider", "fake", "--model", "m", "--effort", "low", "--help"]),
-    ).toEqual({ provider: "fake", model: "m", effort: "low", help: true });
+      parseCliArgs([
+        "--provider",
+        "fake",
+        "--model",
+        "m",
+        "--effort",
+        "low",
+        "--workspace",
+        "../w",
+        "--help",
+      ]),
+    ).toEqual({ provider: "fake", model: "m", effort: "low", workspace: "../w", help: true });
   });
 
   it("rejects unknown values and flags", () => {

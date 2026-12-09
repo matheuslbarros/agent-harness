@@ -7,6 +7,7 @@ export interface CliOptions {
   readonly provider: CliProvider;
   readonly model: string | undefined;
   readonly effort: Effort;
+  readonly workspace: string | undefined;
   readonly help: boolean;
 }
 
@@ -16,6 +17,7 @@ Options:
   --provider <name>   openai (default), anthropic, or fake, which echoes you back with no API calls
   --model <id>        model id; defaults are gpt-6.2-astra and claude-opus-5-5
   --effort <level>    low, medium or high (default high)
+  --workspace <dir>   the folder the agent may read (default: the current folder)
   --help              show this message
 
 In the chat, type /help for commands.`;
@@ -23,7 +25,13 @@ In the chat, type /help for commands.`;
 export class UsageError extends Error {}
 
 export function parseCliArgs(argv: readonly string[]): CliOptions {
-  let values: { provider?: string; model?: string; effort?: string; help?: boolean };
+  let values: {
+    provider?: string;
+    model?: string;
+    effort?: string;
+    workspace?: string;
+    help?: boolean;
+  };
   try {
     ({ values } = parseArgs({
       args: [...argv],
@@ -31,6 +39,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
         provider: { type: "string" },
         model: { type: "string" },
         effort: { type: "string" },
+        workspace: { type: "string" },
         help: { type: "boolean" },
       },
     }));
@@ -41,6 +50,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     provider: oneOf(values.provider ?? "openai", ["openai", "anthropic", "fake"], "--provider"),
     model: values.model,
     effort: oneOf(values.effort ?? "high", ["low", "medium", "high"], "--effort"),
+    workspace: values.workspace,
     help: values.help ?? false,
   };
 }

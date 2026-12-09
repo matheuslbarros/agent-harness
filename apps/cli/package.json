@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@harness/core": "*",
-    "@harness/providers": "*"
+    "@harness/providers": "*",
+    "@harness/tools": "*"
   }
 }

@@ -1,0 +1,62 @@
+import type { ToolSpec } from "@harness/core";
+import { z } from "zod";
+import type { Workspace } from "./workspace.ts";
+
+export interface ToolContext {
+  readonly workspace: Workspace;
+}
+
+/** A tool with a Zod schema for its input. The runner checks every input before `run` sees it. */
+export interface Tool<Input extends z.ZodType = z.ZodType> {
+  readonly name: string;
+  readonly description: string;
+  readonly input: Input;
+  run(input: z.output<Input>, context: ToolContext): Promise<string>;
+}
+
+export function defineTool<Input extends z.ZodType>(tool: Tool<Input>): Tool<Input> {
+  return tool;
+}
+
+// Strict tool modes on both APIs reject some JSON Schema keywords. Zod still checks them here.
+const KEYWORDS_LEFT_TO_ZOD = new Set([
+  "$schema",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "format",
+]);
+
+/** Turns a tool into the neutral spec that providers send to the model. */
+export function toToolSpec(tool: Tool): ToolSpec {
+  const schema = z.toJSONSchema(tool.input, { target: "draft-2020-12", io: "output" });
+  return {
+    name: tool.name,
+    description: tool.description,
+    inputSchema: stripKeywords(schema) as Record<string, unknown>,
+  };
+}
+
+function stripKeywords(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripKeywords);
+  if (value === null || typeof value !== "object") return value;
+  const entries = Object.entries(value)
+    .filter(([key]) => !KEYWORDS_LEFT_TO_ZOD.has(key))
+    .map(([key, child]) => [
+      key,
+      key === "properties" ? stripProperties(child) : stripKeywords(child),
+    ]);
+  return Object.fromEntries(entries);
+}
+
+// Inside `properties` the keys are field names, so a field called "pattern" must stay.
+function stripProperties(properties: unknown): unknown {
+  if (properties === null || typeof properties !== "object") return properties;
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, schema]) => [name, stripKeywords(schema)]),
+  );
+}
