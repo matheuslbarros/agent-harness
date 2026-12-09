@@ -3,6 +3,9 @@ import {
   createLoadSkillTool,
   harnessHome,
   loadSkills,
+  MemoryStore,
+  memoryPrompt,
+  memoryTools,
   projectFolder,
   skillMessage,
   skillsPrompt,
@@ -31,11 +34,14 @@ export interface AppOptions {
   readonly write: Write;
   /** Where your own skills and memory live. Defaults to ~/.harness. */
   readonly home?: string;
+  /** Today's date as YYYY-MM-DD, for dating what memory learns. Defaults to the clock. */
+  readonly today?: string;
 }
 
 export interface App {
   readonly session: Session;
   readonly workspace: Workspace;
+  readonly memory: MemoryStore;
   readonly repl: ReplOptions;
   /** Lines to print before the first prompt, such as skills that failed to load. */
   readonly notices: readonly string[];
@@ -51,13 +57,27 @@ export async function createApp(options: AppOptions): Promise<App> {
   ];
   const { skills, problems } = await loadSkills(skillFolders);
 
+  // Memory changes only through the memory tools, which keep secrets out, so the file tools
+  // may read the memory folders but never write them.
+  const memory = new MemoryStore({ user: join(home, "memory"), project: join(project, "memory") });
+  memory.onChange((change) => options.write(`\n(memory ${change.kind}: ${change.path})\n`));
+
   const workspace = await Workspace.open(options.workspaceFolder, {
-    readOnlyFolders: [...new Set(skills.map((skill) => join(skill.folder, "..")))],
+    readOnlyFolders: [
+      ...new Set(skills.map((skill) => join(skill.folder, ".."))),
+      memory.folders.user,
+      memory.folders.project,
+    ],
   });
 
   const todos = new TodoList();
   todos.onChange((list) => options.write(renderTodos(list)));
-  const tools: Tool[] = [...readTools(), ...writeTools(), createWriteTodosTool(todos)];
+  const tools: Tool[] = [
+    ...readTools(),
+    ...writeTools(),
+    createWriteTodosTool(todos),
+    ...memoryTools(memory),
+  ];
   if (skills.length > 0) tools.push(createLoadSkillTool(skills));
 
   const toolSet = createToolSet(tools, createToolContext(workspace), {
@@ -65,7 +85,10 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   const session = new Session({
     provider: options.provider,
-    systemPrompt: buildSystemPrompt(workspace.root, [skillsPrompt(skills)]),
+    systemPrompt: buildSystemPrompt(workspace.root, [
+      skillsPrompt(skills),
+      memoryPrompt(await memory.index(), options.today ?? new Date().toISOString().slice(0, 10)),
+    ]),
     tools: toolSet.specs,
     executeTools: toolSet.execute,
     effort: options.effort,
@@ -87,11 +110,37 @@ export async function createApp(options: AppOptions): Promise<App> {
           options.write(`  /${skill.name}  ${skill.description} (${skill.source})\n`);
       },
     },
+    {
+      name: "memory",
+      usage: "/memory [forget <path> [text]]",
+      help: "show what's remembered, or forget a file or the lines containing some text",
+      async run(args) {
+        const [action, path, ...rest] = args.trim().split(/\s+/).filter(Boolean);
+        if (action === undefined) {
+          const index = await memory.index();
+          options.write(index === "" ? "Nothing remembered yet.\n" : `${index}\n`);
+          options.write(
+            `Folders: ${memory.folders.user} (you), ${memory.folders.project} (this project)\n`,
+          );
+          return;
+        }
+        if (action !== "forget" || path === undefined)
+          throw new Error("Usage: /memory forget <path> [text]");
+        const text = rest.join(" ");
+        if (text === "") {
+          await memory.forget(path);
+          return;
+        }
+        const removed = await memory.forget(path, text);
+        options.write(`Removed ${removed} line${removed === 1 ? "" : "s"} from ${path}.\n`);
+      },
+    },
   ];
 
   return {
     session,
     workspace,
+    memory,
     notices: problems.map((problem) => `Skipped a skill: ${problem}`),
     repl: {
       commands,

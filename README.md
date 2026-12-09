@@ -16,8 +16,8 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 5   | Writes with permission   | Done: write_file and edit_file, each change approved in the chat      |
 | 6   | Planning (`write_todos`) | Done: the plan prints in the chat as steps are ticked off             |
 | 7   | Skills                   | Done: SKILL.md folders, `load_skill`, `/skills` and `/<skill-name>`   |
-| 8   | Memory                   | Next                                                                  |
-| 9   | Memory reflection        |                                                                       |
+| 8   | Memory                   | Done: memory files and index, five memory tools, `/memory`            |
+| 9   | Memory reflection        | Next                                                                  |
 | 10  | Subagents                |                                                                       |
 | 11  | Context management       |                                                                       |
 | 12  | MCP tools                |                                                                       |
@@ -88,6 +88,17 @@ Skills live in `~/.harness/skills/` (yours, for every project) and `<workspace>/
 ```
 
 This repo ships one, `commit-message`, as an example. In the chat, `/skills` lists them and `/commit-message <request>` sends a request with that skill attached. Otherwise the agent loads a skill itself when a task matches its description, so write descriptions that say what the skill does and when to use it.
+
+## Memory
+
+The agent learns about you as you work and brings it back when it's useful. Memory is plain markdown in two folders:
+
+- `~/.harness/memory/` is about you and follows you to every project (`user/...` paths).
+- `<workspace>/.harness/memory/` is about one project (`project/...` paths).
+
+Each file covers one subject and has a `description` in its frontmatter. Each folder keeps a `MEMORY.md` index with one line per file, and only that index goes into the system prompt; the agent reads a file with `memory_read` or `memory_search` when its subject matters. It saves with `memory_write` or `memory_edit` when you ask it to remember something, correct it, or state a preference, and each line ends with its source and date. Writes that look like passwords, keys or tokens are refused. The file tools can read the memory folders but not change them.
+
+In the chat, `/memory` shows the index, `/memory forget <path>` deletes a file and `/memory forget <path> <text>` removes the lines containing that text. You can also edit the files by hand.
 
 ## Project layout
 

@@ -77,3 +77,85 @@ describe("skills in the chat", () => {
     ]);
   });
 });
+
+describe("memory in the chat", () => {
+  it("remembers a preference in one session and puts it in the next session's prompt", async () => {
+    const first = new FakeProvider([
+      {
+        calls: [
+          {
+            id: "m1",
+            name: "memory_write",
+            input: {
+              path: "user/code-style.md",
+              description: "How the user likes code written",
+              content: "- Uses double quotes in TypeScript (said 2026-12-09)",
+            },
+          },
+        ],
+      },
+      { text: "Noted." },
+    ]);
+    const { out } = await start(first, ["I use double quotes"]);
+    expect(out()).toContain("(memory saved: user/code-style.md)");
+
+    const second = new FakeProvider([{ text: "ok" }]);
+    const { app } = await start(second, ["/memory", "hi"]);
+    expect(app.session.systemPrompt).toContain(
+      "- user/code-style.md: How the user likes code written",
+    );
+    expect(app.session.systemPrompt).toContain("(said ");
+    expect(app.session.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining([
+        "memory_read",
+        "memory_search",
+        "memory_write",
+        "memory_edit",
+        "memory_delete",
+      ]),
+    );
+  });
+
+  it("keeps the file tools out of the memory folders", async () => {
+    await mkdir(join(base, "ws/.harness/memory"), { recursive: true });
+    const provider = new FakeProvider([
+      {
+        calls: [
+          {
+            id: "w1",
+            name: "write_file",
+            input: { path: ".harness/memory/sneaky.md", content: "x" },
+          },
+        ],
+      },
+      { text: "ok" },
+    ]);
+    await start(provider, ["save it", "y"]);
+    const item = provider.requests[1]?.history.find((entry) => entry.type === "tool_results");
+    expect(item?.type === "tool_results" && item.results[0]).toMatchObject({
+      isError: true,
+      output: expect.stringMatching(/read-only/),
+    });
+  });
+
+  it("/memory lists and forgets", async () => {
+    const lines = [
+      "/memory",
+      "/memory forget project/stack.md vitest",
+      "/memory",
+      "/memory forget project/stack.md",
+    ];
+    const { app, out } = await start(new FakeProvider([]), []);
+    await app.memory.write("project/stack.md", "Stack", "- Node 22\n- Vitest");
+    await runRepl(
+      app.session,
+      async () => lines.shift() ?? null,
+      () => {},
+      app.repl,
+    );
+    const text = out();
+    expect(text).toContain("- project/stack.md: Stack");
+    expect(text).toContain("Removed 1 line from project/stack.md.");
+    expect(await app.memory.list()).toEqual([]);
+  });
+});

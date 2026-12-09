@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ToolError } from "./errors.ts";
 
 export interface WorkspaceOptions {
-  /** Extra folders the tools may read but never write, such as skill folders. */
+  /** Extra folders the tools may read but never write, such as skill folders. They may not exist yet. */
   readonly readOnlyFolders?: readonly string[];
 }
 
@@ -26,7 +26,7 @@ export class Workspace {
     const info = await stat(root);
     if (!info.isDirectory()) throw new Error(`The workspace must be a folder: ${folder}`);
     const readOnly = await Promise.all(
-      (options.readOnlyFolders ?? []).map((path) => realpath(resolve(path))),
+      (options.readOnlyFolders ?? []).map((path) => realOrPlanned(resolve(path))),
     );
     return new Workspace(root, readOnly);
   }
@@ -119,4 +119,19 @@ function isNotFound(error: unknown): boolean {
     "code" in error &&
     (error.code === "ENOENT" || error.code === "ENOTDIR")
   );
+}
+
+/** The real path of a folder, or where it will be once created, judged from its nearest existing parent. */
+async function realOrPlanned(path: string): Promise<string> {
+  const missing: string[] = [];
+  let existing = path;
+  while (true) {
+    try {
+      return join(await realpath(existing), ...missing);
+    } catch (error) {
+      if (!isNotFound(error) || dirname(existing) === existing) throw error;
+      missing.unshift(existing.slice(dirname(existing).length + 1));
+      existing = dirname(existing);
+    }
+  }
 }

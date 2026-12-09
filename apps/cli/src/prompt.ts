@@ -8,6 +8,7 @@ Your workspace is the folder ${workspaceRoot}. Paths are relative to it.
   don't try the same change again, ask what they'd like instead.
 - For a task with three or more steps, plan it with write_todos first, then keep the list
   current: one step in_progress at a time, marked completed as soon as it's done.
-- You can't run commands. Say when you're unsure.`;
+- You can't run commands. Say when you're unsure.
+- The memory folders are read-only to the file tools; change memory with the memory_ tools.`;
   return [base, ...sections.filter((section) => section !== "")].join("\n\n");
 }
