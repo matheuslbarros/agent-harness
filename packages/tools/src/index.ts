@@ -10,6 +10,7 @@ export {
   type ToolSet,
   type ToolSetOptions,
 } from "./runner.ts";
+export { createTaskTool, type SubagentDefinition, type TaskToolOptions } from "./task.ts";
 export {
   createWriteTodosTool,
   formatTodos,

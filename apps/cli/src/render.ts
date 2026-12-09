@@ -1,3 +1,4 @@
+import { styleText } from "node:util";
 import type { HarnessEvent, Usage } from "@harness/core";
 import { formatTodos, type Todo } from "@harness/tools";
 
@@ -40,6 +41,21 @@ export function createRenderer(write: Write): (event: HarnessEvent) => void {
         break;
     }
   };
+}
+
+/** One line per tool call or finish, so parallel helpers don't garble the chat with streamed text. */
+export function renderSubagentEvent(label: string, event: HarnessEvent): string {
+  const tag = styleText("dim", `  [${label}]`);
+  switch (event.type) {
+    case "tool_call":
+      return `${tag} → ${event.call.name} ${shorten(JSON.stringify(event.call.input) ?? "", 100)}\n`;
+    case "tool_result":
+      return event.result.isError ? `${tag}   ✗ ${firstLine(event.result.output)}\n` : "";
+    case "turn_end":
+      return `${tag} finished\n`;
+    default:
+      return "";
+  }
 }
 
 export function formatUsage(usage: Usage): string {

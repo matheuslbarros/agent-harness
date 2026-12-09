@@ -8,7 +8,15 @@ const QUESTION = "Allow? (y)es, (n)o, (a)lways for this tool in this session: ";
 
 /** Shows a proposed change with its diff and asks the user, in the terminal, to approve it. */
 export function createApprover(readLine: ReadLine, write: Write): Approver {
-  return async function approve(request: ApprovalRequest): Promise<ApprovalAnswer> {
+  // Helpers running in parallel may ask at once; questions wait their turn.
+  let queue: Promise<unknown> = Promise.resolve();
+  return function approve(request: ApprovalRequest): Promise<ApprovalAnswer> {
+    const answer = queue.then(() => ask(request));
+    queue = answer.catch(() => {});
+    return answer;
+  };
+
+  async function ask(request: ApprovalRequest): Promise<ApprovalAnswer> {
     write(`\n${styleText("bold", `? ${request.summary}`)} (${request.tool})\n`);
     if (request.preview !== undefined) write(`${colorDiff(request.preview)}\n`);
 
@@ -19,7 +27,7 @@ export function createApprover(readLine: ReadLine, write: Write): Approver {
       if (answer !== null) return answer;
       write("Please answer y, n or a.\n");
     }
-  };
+  }
 }
 
 export function parseAnswer(line: string): ApprovalAnswer | null {

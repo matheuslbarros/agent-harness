@@ -5,6 +5,7 @@ import {
   createLoadSkillTool,
   describeProposal,
   harnessHome,
+  loadAgents,
   loadSkills,
   MemoryStore,
   memoryPrompt,
@@ -16,6 +17,7 @@ import {
 } from "@harness/context";
 import { type Effort, type ModelProvider, Session } from "@harness/core";
 import {
+  createTaskTool,
   createToolContext,
   createToolSet,
   createWriteTodosTool,
@@ -27,7 +29,7 @@ import {
 } from "@harness/tools";
 import { colorDiff, createApprover, type ReadLine } from "./approve.ts";
 import { buildSystemPrompt } from "./prompt.ts";
-import { createRenderer, renderTodos, type Write } from "./render.ts";
+import { createRenderer, renderSubagentEvent, renderTodos, type Write } from "./render.ts";
 import type { ReplCommand, ReplOptions } from "./repl.ts";
 
 export interface AppOptions {
@@ -42,6 +44,8 @@ export interface AppOptions {
   readonly today?: string;
   /** The model that reviews the chat for things to remember. Leave it out to turn reviews off. */
   readonly reflectionProvider?: ModelProvider;
+  /** Makes a provider for a subagent that names its own model. Defaults to the main provider. */
+  readonly providerForModel?: (model: string) => ModelProvider;
 }
 
 export interface App {
@@ -64,6 +68,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     { folder: join(project, "skills"), source: "project" as const },
   ];
   const { skills, problems } = await loadSkills(skillFolders);
+  const agentFolders = [join(home, "agents"), join(project, "agents")];
+  const loadedAgents = await loadAgents(agentFolders);
 
   // Memory changes only through the memory tools, which keep secrets out, so the file tools
   // may read the memory folders but never write them.
@@ -88,9 +94,29 @@ export async function createApp(options: AppOptions): Promise<App> {
   ];
   if (skills.length > 0) tools.push(createLoadSkillTool(skills));
 
-  const toolSet = createToolSet(tools, createToolContext(workspace), {
-    approve: createApprover(options.readLine, options.write),
-  });
+  // One approver for the main agent and every subagent, so prompts never overlap.
+  const approve = createApprover(options.readLine, options.write);
+  let mainSession: Session | undefined;
+  tools.push(
+    createTaskTool({
+      agents: loadedAgents.agents.map((agent) => ({
+        ...agent,
+        systemPrompt: `${agent.systemPrompt}\n\nYour workspace is the folder ${workspace.root}. Paths are relative to it.`,
+      })),
+      tools: [...tools],
+      approve,
+      providerFor: (agent) =>
+        agent.model === undefined || options.providerForModel === undefined
+          ? options.provider
+          : options.providerForModel(agent.model),
+      onEvent: (label, event) => {
+        if (event.type === "usage") mainSession?.emit(event);
+        else options.write(renderSubagentEvent(label, event));
+      },
+    }),
+  );
+
+  const toolSet = createToolSet(tools, createToolContext(workspace), { approve });
   const today = options.today ?? new Date().toISOString().slice(0, 10);
   const session = new Session({
     provider: options.provider,
@@ -103,6 +129,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     effort: options.effort,
   });
   session.events.on(createRenderer(options.write));
+  mainSession = session;
 
   let reviewedUpTo = 0;
 
@@ -201,6 +228,20 @@ export async function createApp(options: AppOptions): Promise<App> {
       },
     },
     {
+      name: "agents",
+      help: "list the helper agents the main agent can hand work to",
+      run() {
+        for (const agent of loadedAgents.agents) {
+          options.write(
+            `  ${agent.name}  ${agent.description}\n    tools: ${agent.tools.join(", ")}\n`,
+          );
+        }
+        options.write(
+          `Add your own as <name>.md files in ${agentFolders[0]} or ${agentFolders[1]}.\n`,
+        );
+      },
+    },
+    {
       name: "reflect",
       help: "review the chat now for things to remember (also runs on /exit)",
       run: reviewMemory,
@@ -212,7 +253,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     workspace,
     memory,
     reflect: reviewMemory,
-    notices: problems.map((problem) => `Skipped a skill: ${problem}`),
+    notices: [
+      ...problems.map((problem) => `Skipped a skill: ${problem}`),
+      ...loadedAgents.problems.map((problem) => `Skipped an agent: ${problem}`),
+    ],
     repl: {
       commands,
       async expand(name, args) {

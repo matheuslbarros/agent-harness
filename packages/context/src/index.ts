@@ -1,3 +1,4 @@
+export { BUILT_IN_AGENTS, type LoadedAgents, loadAgents } from "./agents.ts";
 export { type Frontmatter, parseFrontmatter } from "./frontmatter.ts";
 export { harnessHome, projectFolder } from "./home.ts";
 export {

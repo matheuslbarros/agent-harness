@@ -68,6 +68,7 @@ async function main(): Promise<number> {
         readLine,
         write,
         ...(reflectionProvider === undefined ? {} : { reflectionProvider }),
+        providerForModel: (model) => createProvider({ ...options, model }),
       });
     } catch (error) {
       console.error(`Could not start: ${errorMessage(error)}`);

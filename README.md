@@ -18,8 +18,8 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 7   | Skills                   | Done: SKILL.md folders, `load_skill`, `/skills` and `/<skill-name>`   |
 | 8   | Memory                   | Done: memory files and index, five memory tools, `/memory`            |
 | 9   | Memory reflection        | Done: a review on `/exit` or `/reflect`; you approve each change      |
-| 10  | Subagents                | Next                                                                  |
-| 11  | Context management       |                                                                       |
+| 10  | Subagents                | Done: a `task` tool, built-in and markdown agents, parallel runs      |
+| 11  | Context management       | Next                                                                  |
 | 12  | MCP tools                |                                                                       |
 | 13  | Ship it                  |                                                                       |
 
@@ -101,6 +101,25 @@ Each file covers one subject and has a `description` in its frontmatter. Each fo
 In the chat, `/memory` shows the index, `/memory forget <path>` deletes a file and `/memory forget <path> <text>` removes the lines containing that text. You can also edit the files by hand.
 
 When you leave with `/exit`, a smaller model (`gpt-6.1-terra`, or `claude-opus-5-5` with Anthropic, both at low effort) reviews the chat for anything worth remembering that the agent didn't save, such as a correction or a stated preference. Each suggestion shows as a diff, and you answer `y` or `n`; nothing is saved without your yes. `/reflect` runs the same review mid-chat, `--no-reflect` turns it off, and `--reflect-model <id>` picks another model. Ctrl+D leaves without a review, since there's no one left to answer.
+
+## Subagents
+
+The main agent can hand a self-contained piece of work to a helper with the `task` tool. The helper starts with a fresh context, uses only the tools its definition names, and returns only its final answer, so a big search doesn't fill the main conversation. Several `task` calls in one turn run at the same time, helpers can't start helpers of their own, and every file change a helper makes still asks for your approval.
+
+Two helpers are built in: `researcher` (reads only) and `general` (may change files). Add your own, or replace a built-in, with a markdown file in `~/.harness/agents/` or `<workspace>/.harness/agents/`:
+
+```markdown
+---
+name: reviewer
+description: Reviews a diff or a file for bugs. Use before finishing a change.
+tools: [read_file, grep, glob]   # optional; read-only tools by default
+effort: low                      # optional: low, medium or high
+model: gpt-6.1-terra             # optional; the main model by default
+---
+You review code for correctness bugs. Report each with its file and line.
+```
+
+`/agents` lists them. Helpers show progress as one line per tool call, prefixed with their name.
 
 ## Project layout
 

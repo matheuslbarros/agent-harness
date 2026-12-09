@@ -212,3 +212,47 @@ describe("memory review", () => {
     expect((await app.memory.list()).map((entry) => entry.path)).toEqual(["user/code-style.md"]);
   });
 });
+
+describe("subagents in the chat", () => {
+  it("hands work to a helper, shows its progress and passes back only its answer", async () => {
+    await writeFile(join(base, "ws/notes.md"), "Deploys happen on Fridays.\n");
+    const provider = new FakeProvider([
+      {
+        calls: [
+          {
+            id: "t1",
+            name: "task",
+            input: {
+              agent: "researcher",
+              description: "Find deploy day",
+              prompt: "When do deploys happen?",
+            },
+          },
+        ],
+      },
+      // The helper's own turns, on the same provider.
+      {
+        calls: [
+          {
+            id: "r1",
+            name: "grep",
+            input: { pattern: "Deploy", path: null, glob: null, ignore_case: null },
+          },
+        ],
+      },
+      { text: "Fridays (notes.md:1)." },
+      (request) => {
+        const last = request.history.at(-1);
+        return { text: last?.type === "tool_results" ? `Answer: ${last.results[0]?.output}` : "?" };
+      },
+    ]);
+    const { app, out } = await start(provider, ["/agents", "when do we deploy?"]);
+    expect(out()).toContain("researcher  Finds and reads files");
+    expect(out()).toContain("[researcher #1: Find deploy day] → grep");
+    expect(out()).toContain("Answer: Fridays (notes.md:1).");
+    expect(provider.requests[1]?.system).toContain(
+      `Your workspace is the folder ${app.workspace.root}`,
+    );
+    expect(provider.requests[1]?.tools.map((tool) => tool.name)).not.toContain("task");
+  });
+});
