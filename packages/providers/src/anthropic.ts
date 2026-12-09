@@ -23,6 +23,8 @@ import {
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 const DEFAULT_MAX_TOKENS = 64_000;
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+const COMPACTION_BETA = "compact-2026-01-12";
+export const DEFAULT_ANTHROPIC_COMPACT_AT = 150_000;
 
 /** The parts of the SDK's message stream the adapter uses, so tests can replay recorded events. */
 export interface MessageEventStream extends AsyncIterable<BetaRawMessageStreamEvent> {
@@ -35,6 +37,11 @@ export interface AnthropicProviderOptions {
   readonly openStream: OpenMessageStream;
   readonly model?: string;
   readonly maxTokens?: number;
+  /**
+   * Input tokens at which the API summarizes earlier context into a compaction block.
+   * Set it to null to turn compaction off.
+   */
+  readonly compactAt?: number | null;
 }
 
 /**
@@ -74,6 +81,17 @@ export class AnthropicProvider implements ModelProvider {
       betas: [FALLBACK_BETA],
       fallbacks: "default",
     };
+    const compactAt =
+      this.#options.compactAt === undefined
+        ? DEFAULT_ANTHROPIC_COMPACT_AT
+        : this.#options.compactAt;
+    if (compactAt !== null) {
+      // The compaction block comes back in the content, which `raw` keeps and sends back.
+      params.betas = [FALLBACK_BETA, COMPACTION_BETA];
+      params.context_management = {
+        edits: [{ type: "compact_20260112", trigger: { type: "input_tokens", value: compactAt } }],
+      };
+    }
     if (request.tools.length > 0) {
       params.tools = request.tools.map(toTool);
     }
@@ -148,6 +166,7 @@ export function toModelTurn(message: BetaMessage): ModelTurn {
     calls,
     stop: toStopReason(message, calls.length),
     raw: { provider: "anthropic", items: message.content },
+    compacted: message.content.some((block) => block.type === "compaction"),
     usage: {
       // Anthropic counts cached input apart; the neutral count includes it, as OpenAI's does.
       input: message.usage.input_tokens + cacheRead + cacheWrite,

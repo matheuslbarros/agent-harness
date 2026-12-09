@@ -17,6 +17,7 @@ import {
 } from "@harness/context";
 import { type Effort, type ModelProvider, Session } from "@harness/core";
 import {
+  createOutputSaver,
   createTaskTool,
   createToolContext,
   createToolSet,
@@ -44,6 +45,8 @@ export interface AppOptions {
   readonly today?: string;
   /** The model that reviews the chat for things to remember. Leave it out to turn reviews off. */
   readonly reflectionProvider?: ModelProvider;
+  /** Names this session's folder under .harness/sessions. Defaults to the time and a random tag. */
+  readonly sessionId?: string;
   /** Makes a provider for a subagent that names its own model. Defaults to the main provider. */
   readonly providerForModel?: (model: string) => ModelProvider;
 }
@@ -52,6 +55,9 @@ export interface App {
   readonly session: Session;
   readonly workspace: Workspace;
   readonly memory: MemoryStore;
+  readonly sessionId: string;
+  /** Where this session's files go: long tool outputs, and later the session log. */
+  readonly sessionFolder: string;
   readonly repl: ReplOptions;
   /** Lines to print before the first prompt, such as skills that failed to load. */
   readonly notices: readonly string[];
@@ -81,8 +87,12 @@ export async function createApp(options: AppOptions): Promise<App> {
       ...new Set(skills.map((skill) => join(skill.folder, ".."))),
       memory.folders.user,
       memory.folders.project,
+      join(project, "sessions"),
     ],
   });
+  const sessionId = options.sessionId ?? newSessionId();
+  const sessionFolder = join(workspace.root, ".harness", "sessions", sessionId);
+  const saveOutput = createOutputSaver(workspace, sessionFolder);
 
   const todos = new TodoList();
   todos.onChange((list) => options.write(renderTodos(list)));
@@ -105,6 +115,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       })),
       tools: [...tools],
       approve,
+      saveOutput,
       providerFor: (agent) =>
         agent.model === undefined || options.providerForModel === undefined
           ? options.provider
@@ -116,7 +127,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     }),
   );
 
-  const toolSet = createToolSet(tools, createToolContext(workspace), { approve });
+  const toolSet = createToolSet(tools, createToolContext(workspace), { approve, saveOutput });
   const today = options.today ?? new Date().toISOString().slice(0, 10);
   const session = new Session({
     provider: options.provider,
@@ -252,6 +263,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     session,
     workspace,
     memory,
+    sessionId,
+    sessionFolder,
     reflect: reviewMemory,
     notices: [
       ...problems.map((problem) => `Skipped a skill: ${problem}`),
@@ -265,6 +278,12 @@ export async function createApp(options: AppOptions): Promise<App> {
       },
     },
   };
+}
+
+/** Sorts by time and stays unique: 2026-12-09T03-01-12-a1b2c3. */
+export function newSessionId(): string {
+  const time = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+  return `${time}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
 async function realFolder(folder: string): Promise<string> {

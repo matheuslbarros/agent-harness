@@ -4,6 +4,7 @@ import {
   type ModelProvider,
   runTurn,
   Session,
+  type ToolCall,
 } from "@harness/core";
 import { z } from "zod";
 import { ToolError } from "./errors.ts";
@@ -32,6 +33,8 @@ export interface TaskToolOptions {
   /** Where a subagent's events go, labelled by its run, for showing progress. */
   readonly onEvent?: (label: string, event: HarnessEvent) => void;
   readonly maxSteps?: number;
+  /** Where a subagent's long tool outputs go; see ToolSetOptions.saveOutput. */
+  readonly saveOutput?: (call: ToolCall, output: string) => Promise<string>;
 }
 
 const DEFAULT_MAX_STEPS = 30;
@@ -76,6 +79,7 @@ export function createTaskTool(options: TaskToolOptions): Tool {
       // A fresh file tracker: the helper must read a file itself before changing it.
       const toolSet = createToolSet(tools, createToolContext(context.workspace), {
         ...(options.approve === undefined ? {} : { approve: options.approve }),
+        ...(options.saveOutput === undefined ? {} : { saveOutput: options.saveOutput }),
       });
       const session = new Session({
         provider: options.providerFor(agent),

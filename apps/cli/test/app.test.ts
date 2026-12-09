@@ -256,3 +256,24 @@ describe("subagents in the chat", () => {
     expect(provider.requests[1]?.tools.map((tool) => tool.name)).not.toContain("task");
   });
 });
+
+describe("session folder", () => {
+  it("keeps the file tools from changing saved session files", async () => {
+    const provider = new FakeProvider([
+      {
+        calls: [
+          {
+            id: "w1",
+            name: "write_file",
+            input: { path: ".harness/sessions/x.txt", content: "x" },
+          },
+        ],
+      },
+      { text: "ok" },
+    ]);
+    const { app } = await start(provider, ["try"]);
+    expect(app.sessionFolder).toBe(join(app.workspace.root, ".harness/sessions", app.sessionId));
+    const item = provider.requests[1]?.history.find((entry) => entry.type === "tool_results");
+    expect(item?.type === "tool_results" && item.results[0]?.output).toMatch(/read-only/);
+  });
+});

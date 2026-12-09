@@ -60,6 +60,48 @@ const readFileSpec = {
 };
 
 describe("OpenAIProvider", () => {
+  it("turns on server-side compaction and a prompt cache key", () => {
+    const on = new OpenAIProvider({
+      promptCacheKey: "k1",
+      openStream: () => {
+        throw new Error("unused");
+      },
+    });
+    expect(on.buildParams(request())).toMatchObject({
+      prompt_cache_key: "k1",
+      context_management: [{ type: "compaction", compact_threshold: 150_000 }],
+    });
+    const off = new OpenAIProvider({
+      compactThreshold: null,
+      openStream: () => {
+        throw new Error("unused");
+      },
+    });
+    expect(off.buildParams(request())).not.toHaveProperty("context_management");
+  });
+
+  it("drops input before the latest compaction item and reports the compaction", async () => {
+    const compaction = { id: "cmp_1", type: "compaction", encrypted_content: "opaque" } as const;
+    const history: Item[] = [
+      { type: "user", text: "old question" },
+      {
+        type: "assistant",
+        text: "",
+        calls: [],
+        raw: { provider: "openai", items: [compaction, messageItem("Sure.")] },
+      },
+      { type: "user", text: "next" },
+    ];
+    const input = toInput(history);
+    expect(input[0]).toMatchObject({ type: "compaction", encrypted_content: "opaque" });
+    expect(input.at(-1)).toEqual({ type: "message", role: "user", content: "next" });
+    expect(input).toHaveLength(3);
+
+    const response = makeResponse({ output: [compaction as never, messageItem("Hi")] });
+    const { provider } = createProvider([fakeStream([], response)]);
+    expect((await provider.complete(request())).compacted).toBe(true);
+  });
+
   it("sends a stateless request with encrypted reasoning, effort and strict tools", async () => {
     const response = makeResponse({ output: [messageItem("Hello")] });
     const { provider, sent } = createProvider([fakeStream([], response)], { maxOutputTokens: 500 });

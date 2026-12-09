@@ -57,6 +57,8 @@ export interface ModelTurn {
   readonly stop: StopReason;
   readonly raw: ProviderRaw;
   readonly usage: Usage;
+  /** The provider summarized earlier context on this turn to stay under its limit. */
+  readonly compacted?: boolean;
 }
 
 /** A tool as a provider sees it: a name, a description and a JSON schema for its input. */

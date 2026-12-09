@@ -65,8 +65,11 @@ describe("AnthropicProvider", () => {
       thinking: { type: "adaptive" },
       output_config: { effort: "low" },
       cache_control: { type: "ephemeral" },
-      betas: ["server-side-fallback-2026-07-01"],
+      betas: ["server-side-fallback-2026-07-01", "compact-2026-01-12"],
       fallbacks: "default",
+      context_management: {
+        edits: [{ type: "compact_20260112", trigger: { type: "input_tokens", value: 150_000 } }],
+      },
       tools: [
         {
           name: "read_file",
@@ -77,6 +80,28 @@ describe("AnthropicProvider", () => {
         },
       ],
     });
+  });
+
+  it("reports a compaction block and can turn compaction off", async () => {
+    const compaction = { type: "compaction", content: "Summary so far." } as unknown as Parameters<
+      typeof makeMessage
+    >[0]["content"][number];
+    const message = makeMessage({
+      content: [compaction, textBlock("Hello")],
+      stopReason: "end_turn",
+    });
+    const { provider } = createProvider([fakeStream([], message)]);
+    const turn = await provider.complete(request());
+    expect(turn.compacted).toBe(true);
+    expect(turn.raw.items[0]).toEqual(compaction);
+
+    const off = new AnthropicProvider({
+      compactAt: null,
+      openStream: () => fakeStream([], message),
+    });
+    const params = off.buildParams(request());
+    expect(params).not.toHaveProperty("context_management");
+    expect(params.betas).toEqual(["server-side-fallback-2026-07-01"]);
   });
 
   it("leaves tools out when the session has none", async () => {

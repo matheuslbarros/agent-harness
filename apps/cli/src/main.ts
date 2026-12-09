@@ -9,7 +9,7 @@ import {
   DEFAULT_ANTHROPIC_MODEL,
   DEFAULT_OPENAI_REFLECTION_MODEL,
 } from "@harness/providers";
-import { createApp } from "./app.ts";
+import { createApp, newSessionId } from "./app.ts";
 import type { ReadLine } from "./approve.ts";
 import { type CliOptions, parseCliArgs, USAGE, UsageError } from "./args.ts";
 import { EchoProvider } from "./echo-provider.ts";
@@ -38,10 +38,11 @@ async function main(): Promise<number> {
     return 1;
   }
 
+  const sessionId = newSessionId();
   let provider: ModelProvider;
   let reflectionProvider: ModelProvider | undefined;
   try {
-    provider = createProvider(options);
+    provider = createProvider(options, sessionId);
     reflectionProvider = options.reflect ? createReflectionProvider(options) : undefined;
   } catch (error) {
     console.error(`Could not start the ${options.provider} provider: ${errorMessage(error)}`);
@@ -68,7 +69,8 @@ async function main(): Promise<number> {
         readLine,
         write,
         ...(reflectionProvider === undefined ? {} : { reflectionProvider }),
-        providerForModel: (model) => createProvider({ ...options, model }),
+        providerForModel: (model) => createProvider({ ...options, model }, sessionId),
+        sessionId,
       });
     } catch (error) {
       console.error(`Could not start: ${errorMessage(error)}`);
@@ -98,7 +100,7 @@ async function main(): Promise<number> {
   return 0;
 }
 
-function createProvider(options: CliOptions): ModelProvider {
+function createProvider(options: CliOptions, sessionId: string): ModelProvider {
   if (options.provider === "fake") {
     return new EchoProvider();
   }
@@ -107,7 +109,8 @@ function createProvider(options: CliOptions): ModelProvider {
     // Credentials come from ANTHROPIC_API_KEY or an `ant auth login` profile.
     return createAnthropicProvider(settings);
   }
-  return createOpenAIProvider(settings);
+  // One cache key per session keeps its turns on the same OpenAI prompt cache.
+  return createOpenAIProvider({ ...settings, promptCacheKey: `agent-harness-${sessionId}` });
 }
 
 // The review is a short, cheap pass, so it uses a smaller model at low effort.

@@ -32,6 +32,9 @@ export function createRenderer(write: Write): (event: HarnessEvent) => void {
       case "refusal":
         write("\n(The model declined to answer.)");
         break;
+      case "compacted":
+        write("\n(Earlier context was summarized to make room.)\n");
+        break;
       case "turn_end":
         if (event.stop === "truncated") {
           write("\n(The answer was cut off at the output limit.)");

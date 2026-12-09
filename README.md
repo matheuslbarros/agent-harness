@@ -19,8 +19,8 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 8   | Memory                   | Done: memory files and index, five memory tools, `/memory`            |
 | 9   | Memory reflection        | Done: a review on `/exit` or `/reflect`; you approve each change      |
 | 10  | Subagents                | Done: a `task` tool, built-in and markdown agents, parallel runs      |
-| 11  | Context management       | Next                                                                  |
-| 12  | MCP tools                |                                                                       |
+| 11  | Context management       | Done: long outputs saved to files, server-side compaction, caching    |
+| 12  | MCP tools                | Next                                                                  |
 | 13  | Ship it                  |                                                                       |
 
 ## How it fits together
@@ -110,16 +110,26 @@ Two helpers are built in: `researcher` (reads only) and `general` (may change fi
 
 ```markdown
 ---
+
 name: reviewer
 description: Reviews a diff or a file for bugs. Use before finishing a change.
-tools: [read_file, grep, glob]   # optional; read-only tools by default
-effort: low                      # optional: low, medium or high
-model: gpt-6.1-terra             # optional; the main model by default
+tools: [read_file, grep, glob] # optional; read-only tools by default
+effort: low # optional: low, medium or high
+model: gpt-6.1-terra # optional; the main model by default
 ---
+
 You review code for correctness bugs. Report each with its file and line.
 ```
 
 `/agents` lists them. Helpers show progress as one line per tool call, prefixed with their name.
+
+## Context management
+
+Three things keep long sessions inside the model's context window:
+
+- **Long tool outputs go to a file.** An output over 30,000 characters is saved under `<workspace>/.harness/sessions/<session-id>/tool-results/`, and the model gets the first part plus the file's path, so it can read the rest in pieces with `read_file` or `grep`. That folder has its own `.gitignore`, and the file tools can read it but not change it.
+- **Server-side compaction.** Past 150,000 input tokens, the provider summarizes earlier context itself: OpenAI with `context_management: [{type: "compaction"}]`, Anthropic with the `compact_20260112` edit. The summary comes back as an item the harness keeps and sends back, and the chat prints a line when it happens. For OpenAI, input before the latest compaction item is left out of later requests.
+- **Prompt caching.** Anthropic requests use automatic caching, and OpenAI requests carry a `prompt_cache_key` per session. The token line after each turn shows how much input was cached.
 
 ## Project layout
 

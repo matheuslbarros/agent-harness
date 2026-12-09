@@ -6,6 +6,7 @@ export type HarnessEvent =
   | { readonly type: "tool_call"; readonly call: ToolCall }
   | { readonly type: "tool_result"; readonly result: ToolResult }
   | { readonly type: "refusal" }
+  | { readonly type: "compacted" }
   | { readonly type: "turn_end"; readonly stop: StopReason };
 
 export type HarnessEventListener = (event: HarnessEvent) => void;

@@ -1,6 +1,7 @@
 export { lineDiff } from "./diff.ts";
 export { DuplicateToolError, ToolError } from "./errors.ts";
 export { FileTracker } from "./file-tracker.ts";
+export { createOutputSaver } from "./output-store.ts";
 export { globTool, grepTool, lsTool, readFileTool, readTools } from "./read-tools.ts";
 export {
   type ApprovalAnswer,

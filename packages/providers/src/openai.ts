@@ -37,7 +37,14 @@ export interface OpenAIProviderOptions {
   readonly maxOutputTokens?: number;
   /** Lets OpenAI route turns of one session to the same cache. */
   readonly promptCacheKey?: string;
+  /**
+   * Input tokens at which the server compacts the conversation into one encrypted item.
+   * Set it to null to turn compaction off.
+   */
+  readonly compactThreshold?: number | null;
 }
+
+export const DEFAULT_OPENAI_COMPACT_THRESHOLD = 150_000;
 
 /** OpenAI said the response failed or was cancelled. */
 export class OpenAIResponseError extends HarnessError {
@@ -92,6 +99,13 @@ export class OpenAIProvider implements ModelProvider {
     if (this.#options.promptCacheKey !== undefined) {
       params.prompt_cache_key = this.#options.promptCacheKey;
     }
+    const threshold =
+      this.#options.compactThreshold === undefined
+        ? DEFAULT_OPENAI_COMPACT_THRESHOLD
+        : this.#options.compactThreshold;
+    if (threshold !== null) {
+      params.context_management = [{ type: "compaction", compact_threshold: threshold }];
+    }
     return params;
   }
 }
@@ -125,6 +139,10 @@ function toFunctionTool(spec: ToolSpec): FunctionTool {
   };
 }
 
+/**
+ * Turns the history into input items. Everything before the latest compaction item is left out:
+ * that item carries the earlier context, and OpenAI suggests dropping the rest to keep requests small.
+ */
 export function toInput(history: readonly Item[]): ResponseInputItem[] {
   const input: ResponseInputItem[] = [];
   for (const item of history) {
@@ -145,7 +163,8 @@ export function toInput(history: readonly Item[]): ResponseInputItem[] {
       }
     }
   }
-  return input;
+  const lastCompaction = input.findLastIndex((item) => item.type === "compaction");
+  return lastCompaction <= 0 ? input : input.slice(lastCompaction);
 }
 
 export function toModelTurn(response: Response): ModelTurn {
@@ -158,6 +177,7 @@ export function toModelTurn(response: Response): ModelTurn {
     calls,
     stop: toStopReason(response, calls.length),
     raw: { provider: "openai", items: response.output },
+    compacted: response.output.some((item) => item.type === "compaction"),
     usage: {
       input: response.usage?.input_tokens ?? 0,
       output: response.usage?.output_tokens ?? 0,

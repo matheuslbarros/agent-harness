@@ -23,6 +23,7 @@ export async function runTurn(session: Session, input: string): Promise<StopReas
       onText: (delta) => session.emit({ type: "text", delta }),
     });
     session.emit({ type: "usage", usage: turn.usage });
+    if (turn.compacted === true) session.emit({ type: "compacted" });
 
     if (turn.raw.provider !== session.provider.name) {
       throw new ProviderMismatchError(session.provider.name, turn.raw.provider);

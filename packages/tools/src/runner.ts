@@ -17,6 +17,11 @@ export interface ToolSetOptions {
   readonly maxOutputChars?: number;
   /** Asks the user about write tools. Without it, every write is refused. */
   readonly approve?: Approver;
+  /**
+   * Keeps an output that's over the limit somewhere the model can read it in parts, and
+   * returns where. The model then gets a preview and that pointer instead of a cut output.
+   */
+  readonly saveOutput?: (call: ToolCall, output: string) => Promise<string>;
 }
 
 export interface ToolSet {
@@ -42,6 +47,7 @@ export function createToolSet(
     context,
     maxChars: options.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS,
     gate: createGate(options.approve),
+    saveOutput: options.saveOutput,
   };
 
   async function execute(calls: readonly ToolCall[]): Promise<ToolResult[]> {
@@ -56,6 +62,7 @@ interface RunSettings {
   readonly context: ToolContext;
   readonly maxChars: number;
   readonly gate: Gate;
+  readonly saveOutput: ((call: ToolCall, output: string) => Promise<string>) | undefined;
 }
 
 type Gate = (tool: Tool, request: () => Promise<ChangePreview>) => Promise<string | null>;
@@ -84,10 +91,8 @@ function createGate(approve: Approver | undefined): Gate {
   };
 }
 
-async function runCall(
-  { byName, context, maxChars, gate }: RunSettings,
-  call: ToolCall,
-): Promise<ToolResult> {
+async function runCall(settings: RunSettings, call: ToolCall): Promise<ToolResult> {
+  const { byName, context, gate } = settings;
   const tool = byName.get(call.name);
   if (tool === undefined) {
     const known = [...byName.keys()].join(", ") || "none";
@@ -111,7 +116,7 @@ async function runCall(
     if (refusal !== null) return failure(call, refusal);
 
     const output = await tool.run(parsed.data, context);
-    return { callId: call.id, output: limit(output, maxChars), isError: false };
+    return { callId: call.id, output: await limit(settings, call, output), isError: false };
   } catch (error) {
     if (error instanceof ToolError) return failure(call, error.message);
     const message = error instanceof Error ? error.message : String(error);
@@ -123,7 +128,22 @@ function failure(call: ToolCall, output: string): ToolResult {
   return { callId: call.id, output, isError: true };
 }
 
-function limit(output: string, maxChars: number): string {
+const PREVIEW_CHARS = 2_000;
+
+async function limit(settings: RunSettings, call: ToolCall, output: string): Promise<string> {
+  const { maxChars, saveOutput } = settings;
   if (output.length <= maxChars) return output;
+  if (saveOutput !== undefined) {
+    try {
+      const where = await saveOutput(call, output);
+      return (
+        `${output.slice(0, Math.min(PREVIEW_CHARS, maxChars))}\n\n` +
+        `[This output is ${output.length} characters, too long to show whole. All of it is in ${where}: ` +
+        "read it in parts with read_file (offset and limit) or search it with grep.]"
+      );
+    } catch {
+      // Fall through to a plain cut.
+    }
+  }
   return `${output.slice(0, maxChars)}\n[Output cut at ${maxChars} of ${output.length} characters.]`;
 }
