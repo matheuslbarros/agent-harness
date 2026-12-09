@@ -91,6 +91,24 @@ describe("ls", () => {
 });
 
 describe("glob", () => {
+  it("skips the harness's session logs unless asked to look inside them", async () => {
+    const made = await makeWorkspace({
+      ".harness/sessions/s1/session.jsonl": "{}\n",
+      ".harness/skills/demo/SKILL.md": "x\n",
+    });
+    const own = createToolSet(readTools(), createToolContext(made.workspace));
+    const glob = async (path: string) => {
+      const [result] = await own.execute(
+        [{ id: "1", name: "glob", input: { pattern: "**/*", path } }],
+        {} as never,
+      );
+      return result?.output;
+    };
+    expect(await glob(".harness")).toBe(".harness/skills/demo/SKILL.md");
+    expect(await glob(".harness/sessions")).toBe(".harness/sessions/s1/session.jsonl");
+    await made.cleanup();
+  });
+
   it("matches names in any folder when the pattern has no slash, skipping node_modules", async () => {
     const result = await call("glob", { pattern: "*.ts", path: null });
     expect(result.output.split("\n")).toEqual([

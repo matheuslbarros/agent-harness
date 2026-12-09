@@ -19,7 +19,7 @@ export function commandsHelp(commands: readonly ReplCommand[]): string {
   const rows = [
     ...commands.map((command) => [command.usage ?? `/${command.name}`, command.help]),
     ["/help", "show this message"],
-    ["/exit", "leave (Ctrl+D works too)"],
+    ["/exit", "leave (exit, quit and Ctrl+D work too)"],
   ];
   const width = Math.max(...rows.map(([usage]) => (usage ?? "").length));
   return `Commands:\n${rows.map(([usage, help]) => `  ${(usage ?? "").padEnd(width)}  ${help}`).join("\n")}\n`;
@@ -41,6 +41,9 @@ export async function runRepl(
     if (line === null) return "eof";
     const input = line.trim();
     if (input === "") continue;
+
+    // People type exit or quit without the slash; neither is worth a model call.
+    if (/^(exit|quit)$/i.test(input)) return "exit";
 
     let message = input;
     if (input.startsWith("/")) {

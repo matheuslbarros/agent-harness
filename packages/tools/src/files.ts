@@ -1,6 +1,6 @@
 import type { Dirent } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ToolError } from "./errors.ts";
 
 /** Folders that glob and grep skip. `ls` still shows them when asked. */
@@ -10,18 +10,27 @@ const BINARY_SNIFF_BYTES = 8_000;
 
 /**
  * Yields every regular file under a folder, in sorted order. Symlinks are skipped, so a
- * link can't lead the search outside the workspace.
+ * link can't lead the search outside the workspace. The harness's own session logs under
+ * .harness/sessions are skipped too, unless the walk starts inside them.
  */
 export async function* walkFiles(folder: string): AsyncGenerator<string> {
   const entries = await readSorted(folder);
   for (const entry of entries) {
     const path = join(folder, entry.name);
-    if (entry.isDirectory() && !SKIPPED_FOLDERS.has(entry.name)) {
+    if (
+      entry.isDirectory() &&
+      !SKIPPED_FOLDERS.has(entry.name) &&
+      !isSessionsFolder(folder, entry)
+    ) {
       yield* walkFiles(path);
     } else if (entry.isFile()) {
       yield path;
     }
   }
+}
+
+function isSessionsFolder(parent: string, entry: Dirent): boolean {
+  return entry.name === "sessions" && basename(parent) === ".harness";
 }
 
 export async function readSorted(folder: string): Promise<Dirent[]> {

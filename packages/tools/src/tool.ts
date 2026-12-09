@@ -16,10 +16,18 @@ export function createToolContext(workspace: Workspace): ToolContext {
 export interface ChangePreview {
   readonly summary: string;
   readonly preview?: string;
+  /** What answering "always" covers, such as "this command"; the tool when left out. */
+  readonly always?: string;
 }
 
 /** read tools run freely; write tools wait for the user's approval. */
 export type ToolAccess = "read" | "write";
+
+/**
+ * For tools whose need for approval depends on the input. null means it runs without asking.
+ * A string means it asks, and an "always" answer covers every later call with the same string.
+ */
+export type ApprovalScope = string | null;
 
 /** A tool with a Zod schema for its input. The runner checks every input before `run` sees it. */
 export interface Tool<Input extends z.ZodType = z.ZodType> {
@@ -37,6 +45,11 @@ export interface Tool<Input extends z.ZodType = z.ZodType> {
    * ToolError, so a change that would fail is reported before anyone is asked.
    */
   describe?(input: z.output<Input>, context: ToolContext): Promise<ChangePreview>;
+  /**
+   * Decides per call whether to ask, in place of `access`. Leave it out to ask for every
+   * write tool call, with "always" covering the whole tool.
+   */
+  approvalScope?(input: z.output<Input>): ApprovalScope;
   run(input: z.output<Input>, context: ToolContext): Promise<string>;
 }
 

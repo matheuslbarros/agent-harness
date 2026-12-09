@@ -70,3 +70,20 @@ describe("read-only folders", () => {
     );
   });
 });
+
+describe("extra folders", () => {
+  let cleanup: () => Promise<void> = async () => {};
+  afterEach(() => cleanup());
+
+  it("can be read and written by absolute path, even before they exist", async () => {
+    const made = await makeWorkspace({});
+    cleanup = made.cleanup;
+    const skills = join(made.base, "home", "skills");
+    const workspace = await Workspace.open(made.workspace.root, { extraFolders: [skills] });
+    const target = await workspace.resolveForWrite(join(skills, "new", "SKILL.md"));
+    expect(target).toMatch(/home[/\\]skills[/\\]new[/\\]SKILL\.md$/);
+    await expect(workspace.resolveForWrite(join(made.base, "home", "other.md"))).rejects.toThrow(
+      /outside the workspace/,
+    );
+  });
+});

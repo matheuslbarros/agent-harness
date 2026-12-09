@@ -107,7 +107,7 @@ export const globTool = defineTool({
   name: "glob",
   description:
     "Find files in the workspace by name pattern, such as **/*.ts or src/**/*.test.ts. " +
-    "A pattern with no slash matches file names in any folder. Skips .git and node_modules.",
+    "A pattern with no slash matches file names in any folder. Skips .git, node_modules and the harness's session logs.",
   input: z.object({
     pattern: z
       .string()

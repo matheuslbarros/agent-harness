@@ -5,6 +5,11 @@ import { ToolError } from "./errors.ts";
 export interface WorkspaceOptions {
   /** Extra folders the tools may read but never write, such as skill folders. They may not exist yet. */
   readonly readOnlyFolders?: readonly string[];
+  /**
+   * Extra folders outside the workspace that the tools may also read and write, such as your
+   * own skills and agents. Writes still go through the approval prompt.
+   */
+  readonly extraFolders?: readonly string[];
 }
 
 /**
@@ -15,10 +20,16 @@ export interface WorkspaceOptions {
 export class Workspace {
   readonly root: string;
   readonly readOnlyFolders: readonly string[];
+  readonly extraFolders: readonly string[];
 
-  private constructor(root: string, readOnlyFolders: readonly string[]) {
+  private constructor(
+    root: string,
+    readOnlyFolders: readonly string[],
+    extraFolders: readonly string[],
+  ) {
     this.root = root;
     this.readOnlyFolders = readOnlyFolders;
+    this.extraFolders = extraFolders;
   }
 
   static async open(folder: string, options: WorkspaceOptions = {}): Promise<Workspace> {
@@ -28,7 +39,10 @@ export class Workspace {
     const readOnly = await Promise.all(
       (options.readOnlyFolders ?? []).map((path) => realOrPlanned(resolve(path))),
     );
-    return new Workspace(root, readOnly);
+    const extra = await Promise.all(
+      (options.extraFolders ?? []).map((path) => realOrPlanned(resolve(path))),
+    );
+    return new Workspace(root, readOnly, extra);
   }
 
   /** Returns the real absolute path for a path the model gave, or throws a ToolError. */
@@ -53,7 +67,7 @@ export class Workspace {
    */
   async resolveForWrite(path: string): Promise<string> {
     const candidate = resolve(this.root, path);
-    if (!this.contains(candidate)) throw outsideError(path, "changed");
+    if (!this.mayWrite(candidate)) throw outsideError(path, "changed");
     if (this.isReadOnly(candidate)) throw readOnlyError(path);
     if (relative(this.root, candidate).split(sep).includes(".git")) {
       throw new ToolError(`${path} is inside .git, which the agent may not change.`);
@@ -71,9 +85,10 @@ export class Workspace {
         existing = dirname(existing);
       }
     }
-    if (!this.contains(existing)) throw outsideError(path, "changed");
-    if (this.isReadOnly(existing)) throw readOnlyError(path);
+    // The missing part can't hold symlinks, so the real target is the real parent plus it.
     const target = missing.length === 0 ? existing : join(existing, ...missing);
+    if (!this.mayWrite(target)) throw outsideError(path, "changed");
+    if (this.isReadOnly(target)) throw readOnlyError(path);
     if (missing.length === 0 && (await stat(target)).isDirectory()) {
       throw new ToolError(`${path} is a folder, not a file.`);
     }
@@ -92,7 +107,13 @@ export class Workspace {
   }
 
   private mayRead(absolute: string): boolean {
-    return this.contains(absolute) || this.isReadOnly(absolute);
+    return this.mayWrite(absolute) || this.isReadOnly(absolute);
+  }
+
+  private mayWrite(absolute: string): boolean {
+    return (
+      this.contains(absolute) || this.extraFolders.some((folder) => isInside(folder, absolute))
+    );
   }
 
   private isReadOnly(absolute: string): boolean {
@@ -106,7 +127,9 @@ function isInside(folder: string, absolute: string): boolean {
 }
 
 function readOnlyError(path: string): ToolError {
-  return new ToolError(`${path} is in a read-only folder (skills can be read but not changed).`);
+  return new ToolError(
+    `${path} is in a read-only folder (memory and session files can be read but not changed).`,
+  );
 }
 
 function outsideError(path: string, verb = "read"): ToolError {

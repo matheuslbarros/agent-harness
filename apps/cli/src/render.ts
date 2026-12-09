@@ -23,9 +23,7 @@ export function createRenderer(
         turnUsage = addUsage(turnUsage, event.usage);
         break;
       case "tool_call":
-        write(
-          `\n→ ${event.call.name} ${shorten(JSON.stringify(event.call.input) ?? "", MAX_INPUT_CHARS)}\n`,
-        );
+        write(`\n→ ${event.call.name} ${shorten(showInput(event.call.input), MAX_INPUT_CHARS)}\n`);
         break;
       case "tool_result":
         if (event.result.isError) {
@@ -54,7 +52,7 @@ export function renderSubagentEvent(label: string, event: HarnessEvent): string 
   const tag = styleText("dim", `  [${label}]`);
   switch (event.type) {
     case "tool_call":
-      return `${tag} → ${event.call.name} ${shorten(JSON.stringify(event.call.input) ?? "", 100)}\n`;
+      return `${tag} → ${event.call.name} ${shorten(showInput(event.call.input), 100)}\n`;
     case "tool_result":
       return event.result.isError ? `${tag}   ✗ ${firstLine(event.result.output)}\n` : "";
     case "turn_end":
@@ -62,6 +60,15 @@ export function renderSubagentEvent(label: string, event: HarnessEvent): string 
     default:
       return "";
   }
+}
+
+/** A tool call's input without its null fields, which only mean "use the default". */
+export function showInput(input: unknown): string {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    return JSON.stringify(input) ?? "";
+  }
+  const shown = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null));
+  return Object.keys(shown).length === 0 ? "" : JSON.stringify(shown);
 }
 
 export function formatUsage(usage: Usage): string {

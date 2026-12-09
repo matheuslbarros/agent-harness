@@ -1,3 +1,4 @@
+export { type CommandToolOptions, createRunCommandTool, isAllowed } from "./command-tool.ts";
 export { lineDiff } from "./diff.ts";
 export { DuplicateToolError, ToolError } from "./errors.ts";
 export { FileTracker } from "./file-tracker.ts";
@@ -21,6 +22,7 @@ export {
   type TodoStatus,
 } from "./todos.ts";
 export {
+  type ApprovalScope,
   type ChangePreview,
   createToolContext,
   defineTool,
@@ -29,5 +31,14 @@ export {
   type ToolContext,
   toToolSpec,
 } from "./tool.ts";
+export {
+  createWebFetchTool,
+  createWebSearchTool,
+  htmlToText,
+  isAllowedHost,
+  isPrivateHost,
+  type WebFetchOptions,
+  type WebSearchOptions,
+} from "./web-tools.ts";
 export { Workspace, type WorkspaceOptions } from "./workspace.ts";
 export { editFileTool, writeFileTool, writeTools } from "./write-tools.ts";

@@ -17,6 +17,8 @@ const READ_TOOLS = [
   "memory_read",
   "memory_search",
   "load_skill",
+  "web_search",
+  "web_fetch",
 ];
 
 /** The two helpers every session has. A markdown agent with the same name replaces one. */
@@ -24,11 +26,12 @@ export const BUILT_IN_AGENTS: readonly SubagentDefinition[] = [
   {
     name: "researcher",
     description:
-      "Finds and reads files to answer a question, without changing anything. Good for " +
-      "'where is X handled', 'how does Y work' or surveying many files.",
+      "Finds and reads files or web pages to answer a question, without changing anything. " +
+      "Good for 'where is X handled', 'how does Y work', surveying many files or researching online.",
     systemPrompt: [
       "You are a research helper. Answer the question you're given by reading the workspace with",
-      "read_file, ls, glob and grep. You can't change files.",
+      "read_file, ls, glob and grep, and the web with web_search and web_fetch when they help.",
+      "You can't change files or run commands.",
       "Your final message is all the caller sees: give the answer first, then the file paths and",
       "line numbers it rests on. Keep it short, and say what you couldn't find.",
     ].join("\n"),
@@ -38,8 +41,8 @@ export const BUILT_IN_AGENTS: readonly SubagentDefinition[] = [
   {
     name: "general",
     description:
-      "Does a self-contained task that may change files, such as a focused refactor or adding " +
-      "tests to one module. The user still approves every change.",
+      "Does a self-contained task that may change files or run commands, such as a focused " +
+      "refactor or adding tests to one module and running them. The user still approves every change.",
     systemPrompt: [
       "You are a helper agent doing one self-contained task. Read files before changing them, keep",
       "changes small, and stop when the task is done. The user approves every change and may say",
@@ -47,7 +50,7 @@ export const BUILT_IN_AGENTS: readonly SubagentDefinition[] = [
       "Your final message is all the caller sees: say what you changed, file by file, and anything",
       "left undone.",
     ].join("\n"),
-    tools: [...READ_TOOLS, "write_file", "edit_file"],
+    tools: [...READ_TOOLS, "write_file", "edit_file", "run_command"],
     effort: "low",
   },
 ];

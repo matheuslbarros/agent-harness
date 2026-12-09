@@ -4,7 +4,9 @@ import type { Write } from "./render.ts";
 
 export type ReadLine = (prompt?: string) => Promise<string | null>;
 
-const QUESTION = "Allow? (y)es, (n)o, (a)lways for this tool in this session: ";
+function question(always: string): string {
+  return `Allow? (y)es, (n)o, (a)lways for ${always} in this session: `;
+}
 
 /** Shows a proposed change with its diff and asks the user, in the terminal, to approve it. */
 export function createApprover(readLine: ReadLine, write: Write): Approver {
@@ -21,7 +23,7 @@ export function createApprover(readLine: ReadLine, write: Write): Approver {
     if (request.preview !== undefined) write(`${colorDiff(request.preview)}\n`);
 
     while (true) {
-      const line = await readLine(QUESTION);
+      const line = await readLine(question(request.always ?? "this tool"));
       if (line === null) return "no";
       const answer = parseAnswer(line);
       if (answer !== null) return answer;

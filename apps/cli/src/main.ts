@@ -59,6 +59,7 @@ async function main(): Promise<number> {
       prompt: options.prompt,
       sessionId,
       providerForModel,
+      tavilyApiKey: process.env.TAVILY_API_KEY,
       out: (text) => process.stdout.write(text),
       err: (text) => process.stderr.write(text),
     });
@@ -86,6 +87,7 @@ async function main(): Promise<number> {
         write,
         ...(reflectionProvider === undefined ? {} : { reflectionProvider }),
         providerForModel,
+        tavilyApiKey: process.env.TAVILY_API_KEY,
         sessionId,
       });
     } catch (error) {

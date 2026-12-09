@@ -24,9 +24,12 @@ import {
 } from "@harness/mcp";
 import {
   createOutputSaver,
+  createRunCommandTool,
   createTaskTool,
   createToolContext,
   createToolSet,
+  createWebFetchTool,
+  createWebSearchTool,
   createWriteTodosTool,
   readTools,
   TodoList,
@@ -39,6 +42,7 @@ import { buildSystemPrompt } from "./prompt.ts";
 import { createRenderer, renderSubagentEvent, renderTodos, type Write } from "./render.ts";
 import type { ReplCommand, ReplOptions } from "./repl.ts";
 import { createSessionLog } from "./session-log.ts";
+import { loadUserSettings } from "./settings.ts";
 
 export interface AppOptions {
   readonly provider: ModelProvider;
@@ -67,6 +71,8 @@ export interface AppOptions {
   readonly mcp?: boolean;
   /** Makes a provider for a subagent that names its own model. Defaults to the main provider. */
   readonly providerForModel?: (model: string) => ModelProvider;
+  /** Turns on web_search. Without it the tool is left out. */
+  readonly tavilyApiKey?: string;
 }
 
 export interface App {
@@ -100,33 +106,41 @@ export async function createApp(options: AppOptions): Promise<App> {
   const loadedAgents = await loadAgents(agentFolders);
 
   // Memory changes only through the memory tools, which keep secrets out, so the file tools
-  // may read the memory folders but never write them.
+  // may read the memory folders but never write them. Session files are the harness's record.
   const memory = new MemoryStore({ user: join(home, "memory"), project: join(project, "memory") });
   memory.onChange((change) => options.write(`\n(memory ${change.kind}: ${change.path})\n`));
 
+  // Your own skills and agents live outside the workspace; the file tools may change them too,
+  // with your approval like any other change. Changes show up in the next session.
   const workspace = await Workspace.open(options.workspaceFolder, {
-    readOnlyFolders: [
-      ...new Set(skills.map((skill) => join(skill.folder, ".."))),
-      memory.folders.user,
-      memory.folders.project,
-      join(project, "sessions"),
-    ],
+    readOnlyFolders: [memory.folders.user, memory.folders.project, join(project, "sessions")],
+    extraFolders: [join(home, "skills"), join(home, "agents")],
   });
   const sessionId = options.sessionId ?? newSessionId();
   const sessionFolder = join(workspace.root, ".harness", "sessions", sessionId);
   const saveOutput = createOutputSaver(workspace, sessionFolder);
+
+  const notices: string[] = [];
+  const { settings, problem } = await loadUserSettings(join(home, "config.json"));
+  if (problem !== null) notices.push(`Skipped the allow lists: ${problem}`);
 
   const todos = new TodoList();
   todos.onChange((list) => options.write(renderTodos(list)));
   const tools: Tool[] = [
     ...readTools(),
     ...writeTools(),
+    createRunCommandTool({ allowed: settings.allowedCommands }),
+    createWebFetchTool({ allowedDomains: settings.allowedDomains }),
     createWriteTodosTool(todos),
     ...memoryTools(memory),
   ];
+  if (options.tavilyApiKey !== undefined && options.tavilyApiKey !== "") {
+    tools.push(createWebSearchTool({ apiKey: options.tavilyApiKey }));
+  } else {
+    notices.push("web_search is off: add TAVILY_API_KEY to .env to turn it on.");
+  }
   if (skills.length > 0) tools.push(createLoadSkillTool(skills));
 
-  const notices: string[] = [];
   const connections =
     options.mcp === false ? [] : await startMcpServers(home, workspace.root, options, notices);
   for (const connection of connections) tools.push(...connection.tools);
@@ -172,7 +186,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const today = options.today ?? new Date().toISOString().slice(0, 10);
   const session = new Session({
     provider: options.provider,
-    systemPrompt: buildSystemPrompt(workspace.root, [
+    systemPrompt: buildSystemPrompt(workspace.root, home, [
       skillsPrompt(skills),
       memoryPrompt(await memory.index(), today),
     ]),
@@ -242,6 +256,26 @@ export async function createApp(options: AppOptions): Promise<App> {
   }
 
   const commands: ReplCommand[] = [
+    {
+      name: "tools",
+      help: "list the agent's tools and which ones ask before running",
+      run() {
+        for (const tool of tools) {
+          const asks =
+            tool.name === "run_command"
+              ? `asks, except: ${settings.allowedCommands.join(", ") || "none allowed yet"}`
+              : tool.name === "web_fetch"
+                ? `asks per site, except: ${settings.allowedDomains.join(", ") || "none allowed yet"}`
+                : tool.access === "write"
+                  ? "asks"
+                  : "runs freely";
+          options.write(`  ${tool.name.padEnd(16)} ${firstSentence(tool.description)} (${asks})\n`);
+        }
+        options.write(
+          `Allow commands and sites with "allowedCommands" and "allowedDomains" in ${join(home, "config.json")}.\n`,
+        );
+      },
+    },
     {
       name: "skills",
       help: "list skills; type /<skill-name> <request> to use one",
@@ -405,4 +439,9 @@ export function newSessionId(): string {
 
 async function realFolder(folder: string): Promise<string> {
   return (await Workspace.open(folder)).root;
+}
+
+function firstSentence(text: string): string {
+  const end = text.indexOf(". ");
+  return end === -1 ? text.replace(/\.$/, "") : text.slice(0, end);
 }

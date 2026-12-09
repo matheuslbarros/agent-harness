@@ -65,26 +65,33 @@ interface RunSettings {
   readonly saveOutput: ((call: ToolCall, output: string) => Promise<string>) | undefined;
 }
 
-type Gate = (tool: Tool, request: () => Promise<ChangePreview>) => Promise<string | null>;
+type Gate = (
+  tool: Tool,
+  scope: string | null,
+  request: () => Promise<ChangePreview>,
+) => Promise<string | null>;
 
 /**
- * Asks about one write at a time, even when calls run in parallel, and remembers
- * "always" per tool. Returns null when the write may go ahead, or why it may not.
+ * Asks about one call at a time, even when calls run in parallel, and remembers "always"
+ * per scope (the tool, unless the tool names a narrower one). Returns null when the call
+ * may go ahead, or why it may not.
  */
 function createGate(approve: Approver | undefined): Gate {
   const always = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
 
-  return async function gate(tool, request) {
-    if (tool.access !== "write" || always.has(tool.name)) return null;
+  return async function gate(tool, scope, request) {
+    if (scope === null) return null;
+    const key = `${tool.name}\u0000${scope}`;
+    if (always.has(key)) return null;
     if (approve === undefined)
       return `${tool.name} needs the user's approval, and there's no way to ask here.`;
 
     const turn = queue.then(async () => {
-      if (always.has(tool.name)) return null;
+      if (always.has(key)) return null;
       const answer = await approve({ tool: tool.name, ...(await request()) });
-      if (answer === "always") always.add(tool.name);
-      return answer === "no" ? "The user declined this change." : null;
+      if (answer === "always") always.add(key);
+      return answer === "no" ? "The user declined this." : null;
     });
     queue = turn.catch(() => undefined);
     return turn;
@@ -112,7 +119,13 @@ async function runCall(settings: RunSettings, call: ToolCall): Promise<ToolResul
       describe === undefined
         ? { summary: `${call.name} ${JSON.stringify(call.input)}` }
         : describe(parsed.data, context);
-    const refusal = await gate(tool, preview);
+    const scope =
+      tool.approvalScope !== undefined
+        ? tool.approvalScope(parsed.data)
+        : tool.access === "write"
+          ? tool.name
+          : null;
+    const refusal = await gate(tool, scope, preview);
     if (refusal !== null) return failure(call, refusal);
 
     const output = await tool.run(parsed.data, context);

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeProvider } from "@harness/core";
@@ -44,7 +44,7 @@ describe("skills in the chat", () => {
     expect(app.session.systemPrompt).toContain("- greeting: Says hello in pirate speak.");
     expect(app.session.systemPrompt).not.toContain("Say ahoy.");
     expect(app.session.tools.map((tool) => tool.name)).toContain("load_skill");
-    expect(app.notices).toHaveLength(1);
+    expect(app.notices.filter((notice) => notice.startsWith("Skipped"))).toHaveLength(1);
   });
 
   it("/skills lists them and /<name> sends the skill with the request", async () => {
@@ -58,23 +58,82 @@ describe("skills in the chat", () => {
     );
   });
 
-  it("lets the agent read a skill's files but not change them", async () => {
-    const skillFile = join(base, "home/skills/greeting/SKILL.md");
+  it("lets the agent write skills and agents, yours and the project's, after a yes", async () => {
+    const userSkill = join(base, "home/skills/search/SKILL.md");
+    const userAgent = join(base, "home/agents/reviewer.md");
     const provider = new FakeProvider([
       {
         calls: [
-          { id: "r", name: "read_file", input: { path: skillFile, offset: null, limit: null } },
-          { id: "w", name: "write_file", input: { path: skillFile, content: "hacked" } },
+          { id: "a", name: "write_file", input: { path: userSkill, content: "s" } },
+          { id: "b", name: "write_file", input: { path: userAgent, content: "r" } },
+          {
+            id: "c",
+            name: "write_file",
+            input: { path: ".harness/skills/x/SKILL.md", content: "x" },
+          },
+          {
+            id: "d",
+            name: "write_file",
+            input: { path: join(base, "home/config.json"), content: "{}" },
+          },
         ],
       },
       { text: "done" },
     ]);
-    const { app } = await start(provider, ["try it"]);
+    const { app } = await start(provider, ["make them", "y", "y", "n"]);
     const results = app.session.items.find((item) => item.type === "tool_results");
     expect(results?.type === "tool_results" && results.results.map((r) => r.isError)).toEqual([
       false,
+      false,
+      true,
       true,
     ]);
+    expect(await readFile(userSkill, "utf8")).toBe("s");
+    expect(await readFile(userAgent, "utf8")).toBe("r");
+  });
+});
+
+describe("tools and allow lists", () => {
+  it("runs allowed commands without asking and lists the tools with /tools", async () => {
+    await writeFile(
+      join(base, "home/config.json"),
+      JSON.stringify({ allowedCommands: ["echo"], allowedDomains: ["example.com"] }),
+    );
+    const provider = new FakeProvider([
+      {
+        calls: [
+          { id: "a", name: "run_command", input: { command: "echo hi", timeout_seconds: null } },
+          { id: "b", name: "run_command", input: { command: "pwd", timeout_seconds: null } },
+        ],
+      },
+      { text: "done" },
+    ]);
+    const { app, out } = await start(provider, ["go", "n", "/tools", "exit", "never read"]);
+    const results = app.session.items.find((item) => item.type === "tool_results");
+    expect(results?.type === "tool_results" && results.results.map((r) => r.output)).toEqual([
+      "Exit code: 0\nhi",
+      "The user declined this.",
+    ]);
+    expect(out()).toContain('→ run_command {"command":"echo hi"}');
+    expect(out()).toContain("? Run: pwd (run_command)");
+    expect(out()).toContain("run_command      Run a shell command in the workspace folder");
+    expect(out()).toContain("(asks, except: echo)");
+    expect(out()).toContain("(asks per site, except: example.com)");
+    expect(out()).not.toContain("never read");
+    expect(app.notices).toContain("web_search is off: add TAVILY_API_KEY to .env to turn it on.");
+  });
+
+  it("adds web_search when there's a Tavily key", async () => {
+    const app = await createApp({
+      provider: new FakeProvider([]),
+      workspaceFolder: join(base, "ws"),
+      effort: "low",
+      readLine: async () => null,
+      write: () => {},
+      home: join(base, "home"),
+      tavilyApiKey: "tvly-x",
+    });
+    expect(app.session.tools.map((tool) => tool.name)).toContain("web_search");
   });
 });
 

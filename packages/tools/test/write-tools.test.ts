@@ -85,7 +85,7 @@ describe("edit_file", () => {
       new_string: "2",
       replace_all: null,
     });
-    expect(result).toMatchObject({ isError: true, output: "The user declined this change." });
+    expect(result).toMatchObject({ isError: true, output: "The user declined this." });
     expect(await onDisk("a.txt")).toBe("one\ntwo\nthree\n");
   });
 
