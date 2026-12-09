@@ -28,6 +28,11 @@ export interface Tool<Input extends z.ZodType = z.ZodType> {
   readonly input: Input;
   readonly access?: ToolAccess;
   /**
+   * A JSON schema to send in place of the one made from `input`, for tools described
+   * elsewhere (MCP). `input` still checks what arrives. Such tools are sent non-strict.
+   */
+  readonly inputSchema?: Readonly<Record<string, unknown>>;
+  /**
    * For write tools: works out the change and shows it for approval. It may throw a
    * ToolError, so a change that would fail is reported before anyone is asked.
    */
@@ -56,6 +61,14 @@ const KEYWORDS_LEFT_TO_ZOD = new Set([
 
 /** Turns a tool into the neutral spec that providers send to the model. */
 export function toToolSpec(tool: Tool): ToolSpec {
+  if (tool.inputSchema !== undefined) {
+    return {
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      strict: false,
+    };
+  }
   const schema = z.toJSONSchema(tool.input, { target: "draft-2020-12", io: "output" });
   return {
     name: tool.name,

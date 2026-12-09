@@ -1,0 +1,22 @@
+{
+  "name": "@harness/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MCP servers for the study harness: their tools join the agent's, and each call asks first.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@harness/core": "*",
+    "@harness/tools": "*",
+    "@modelcontextprotocol/client": "~2.4.0",
+    "zod": "^4.6.7"
+  }
+}

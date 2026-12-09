@@ -17,6 +17,12 @@ import {
 } from "@harness/context";
 import { type Effort, type ModelProvider, Session } from "@harness/core";
 import {
+  connectMcpServer,
+  loadMcpConfig,
+  type McpConnection,
+  type McpServerConfig,
+} from "@harness/mcp";
+import {
   createOutputSaver,
   createTaskTool,
   createToolContext,
@@ -47,6 +53,8 @@ export interface AppOptions {
   readonly reflectionProvider?: ModelProvider;
   /** Names this session's folder under .harness/sessions. Defaults to the time and a random tag. */
   readonly sessionId?: string;
+  /** Start the MCP servers in the config files. Default true. */
+  readonly mcp?: boolean;
   /** Makes a provider for a subagent that names its own model. Defaults to the main provider. */
   readonly providerForModel?: (model: string) => ModelProvider;
 }
@@ -63,7 +71,11 @@ export interface App {
   readonly notices: readonly string[];
   /** Reviews the chat since the last review and asks before saving anything it suggests. */
   readonly reflect: () => Promise<void>;
+  /** Stops the MCP servers. */
+  readonly close: () => Promise<void>;
 }
+
+export const PROJECT_CONFIG_FILE = "harness.config.json";
 
 /** Puts a session together: workspace, skills, tools and the commands the chat offers. */
 export async function createApp(options: AppOptions): Promise<App> {
@@ -103,6 +115,11 @@ export async function createApp(options: AppOptions): Promise<App> {
     ...memoryTools(memory),
   ];
   if (skills.length > 0) tools.push(createLoadSkillTool(skills));
+
+  const notices: string[] = [];
+  const connections =
+    options.mcp === false ? [] : await startMcpServers(home, workspace.root, options, notices);
+  for (const connection of connections) tools.push(...connection.tools);
 
   // One approver for the main agent and every subagent, so prompts never overlap.
   const approve = createApprover(options.readLine, options.write);
@@ -239,6 +256,23 @@ export async function createApp(options: AppOptions): Promise<App> {
       },
     },
     {
+      name: "mcp",
+      help: "list the MCP servers that are running and their tools",
+      run() {
+        if (connections.length === 0) {
+          options.write(
+            `No MCP servers. Add them under "mcpServers" in ${join(home, "config.json")} or ${join(workspace.root, PROJECT_CONFIG_FILE)}.\n`,
+          );
+          return;
+        }
+        for (const connection of connections) {
+          options.write(
+            `  ${connection.server}: ${connection.tools.map((tool) => tool.name).join(", ") || "no tools"}\n`,
+          );
+        }
+      },
+    },
+    {
       name: "agents",
       help: "list the helper agents the main agent can hand work to",
       run() {
@@ -269,7 +303,11 @@ export async function createApp(options: AppOptions): Promise<App> {
     notices: [
       ...problems.map((problem) => `Skipped a skill: ${problem}`),
       ...loadedAgents.problems.map((problem) => `Skipped an agent: ${problem}`),
+      ...notices,
     ],
+    async close() {
+      await Promise.all(connections.map((connection) => connection.close().catch(() => {})));
+    },
     repl: {
       commands,
       async expand(name, args) {
@@ -278,6 +316,59 @@ export async function createApp(options: AppOptions): Promise<App> {
       },
     },
   };
+}
+
+/**
+ * Starts the servers from ~/.harness/config.json and the workspace's harness.config.json. A
+ * project's file can start any program, so each of its servers needs your yes first.
+ */
+async function startMcpServers(
+  home: string,
+  root: string,
+  options: AppOptions,
+  notices: string[],
+): Promise<McpConnection[]> {
+  const { servers, problems } = await loadMcpConfig([
+    { path: join(home, "config.json"), source: "user" },
+    { path: join(root, PROJECT_CONFIG_FILE), source: "project" },
+  ]);
+  notices.push(...problems.map((problem) => `Skipped an MCP config: ${problem}`));
+
+  const allowed: McpServerConfig[] = [];
+  for (const server of servers) {
+    if (server.source === "user" || (await allowProjectServer(server, options)))
+      allowed.push(server);
+    else notices.push(`Didn't start the ${server.name} MCP server.`);
+  }
+  const started = await Promise.allSettled(
+    allowed.map((server) => connectMcpServer(server, { cwd: root })),
+  );
+  const connections: McpConnection[] = [];
+  for (const result of started) {
+    if (result.status === "fulfilled") {
+      connections.push(result.value);
+      notices.push(
+        `MCP server ${result.value.server}: ${result.value.tools.length} tools (each call asks first).`,
+      );
+    } else {
+      notices.push(result.reason instanceof Error ? result.reason.message : String(result.reason));
+    }
+  }
+  return connections;
+}
+
+async function allowProjectServer(server: McpServerConfig, options: AppOptions): Promise<boolean> {
+  const command = [server.command, ...server.args].join(" ");
+  options.write(
+    `${PROJECT_CONFIG_FILE} wants to start the MCP server "${server.name}": ${command}\n`,
+  );
+  while (true) {
+    const line = await options.readLine("Start it? (y/n): ");
+    if (line === null) return false;
+    const word = line.trim().toLowerCase();
+    if (word === "y" || word === "yes") return true;
+    if (word === "n" || word === "no") return false;
+  }
 }
 
 /** Sorts by time and stays unique: 2026-12-09T03-01-12-a1b2c3. */

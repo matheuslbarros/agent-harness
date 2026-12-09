@@ -277,3 +277,39 @@ describe("session folder", () => {
     expect(item?.type === "tool_results" && item.results[0]?.output).toMatch(/read-only/);
   });
 });
+
+describe("MCP servers", () => {
+  it("asks before starting a project's server, then asks before each call", async () => {
+    const fakeServer = join(import.meta.dirname, "../../../packages/mcp/test/fake-server.mjs");
+    await writeFile(
+      join(base, "ws/harness.config.json"),
+      JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [fakeServer] } } }),
+    );
+    const provider = new FakeProvider([
+      { calls: [{ id: "m1", name: "mcp__fake__add", input: { a: 20, b: 22 } }] },
+      (request) => {
+        const last = request.history.at(-1);
+        return { text: last?.type === "tool_results" ? `Sum: ${last.results[0]?.output}` : "?" };
+      },
+    ]);
+    const { app, out } = await start(provider, ["y", "add 20 and 22", "y", "/mcp"]);
+    try {
+      expect(out()).toContain('harness.config.json wants to start the MCP server "fake"');
+      expect(app.notices).toContain("MCP server fake: 2 tools (each call asks first).");
+      expect(out()).toContain("? Call add on the fake MCP server");
+      expect(out()).toContain("Sum: 42");
+      expect(out()).toContain("fake: mcp__fake__add, mcp__fake__fail");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("doesn't start a project's server without a yes", async () => {
+    await writeFile(
+      join(base, "ws/harness.config.json"),
+      JSON.stringify({ mcpServers: { other: { command: "definitely-not-a-command" } } }),
+    );
+    const { app } = await start(new FakeProvider([]), ["n"]);
+    expect(app.notices).toContain("Didn't start the other MCP server.");
+  });
+});

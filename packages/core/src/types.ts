@@ -66,6 +66,11 @@ export interface ToolSpec {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
+  /**
+   * Whether the provider may hold the model to the schema exactly. Default true. Schemas we
+   * don't write ourselves, such as MCP tools', may not meet strict mode's rules, so they say false.
+   */
+  readonly strict?: boolean;
 }
 
 export interface ModelRequest {

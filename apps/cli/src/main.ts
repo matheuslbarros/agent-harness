@@ -85,7 +85,13 @@ async function main(): Promise<number> {
     for (const notice of app.notices) console.log(notice);
     console.log("Type /help for commands.\n");
 
-    const end = await runRepl(app.session, readLine, write, app.repl);
+    let end: Awaited<ReturnType<typeof runRepl>>;
+    try {
+      end = await runRepl(app.session, readLine, write, app.repl);
+    } finally {
+      // The memory review below needs no MCP server.
+      await app.close();
+    }
     // After Ctrl+D there's no one left to approve suggestions, so the review only runs on /exit.
     if (end === "exit" && reflectionProvider !== undefined) {
       try {

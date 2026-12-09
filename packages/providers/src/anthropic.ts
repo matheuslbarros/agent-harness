@@ -127,7 +127,7 @@ function toTool(spec: ToolSpec): BetaTool {
     name: spec.name,
     description: spec.description,
     input_schema: { ...spec.inputSchema, type: "object" },
-    strict: true,
+    strict: spec.strict ?? true,
     eager_input_streaming: true,
   };
 }

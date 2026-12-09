@@ -6,9 +6,20 @@
   },
   "include": ["src", "test"],
   "references": [
-    { "path": "../../packages/core" },
-    { "path": "../../packages/providers" },
-    { "path": "../../packages/tools" },
-    { "path": "../../packages/context" }
+    {
+      "path": "../../packages/core"
+    },
+    {
+      "path": "../../packages/providers"
+    },
+    {
+      "path": "../../packages/tools"
+    },
+    {
+      "path": "../../packages/context"
+    },
+    {
+      "path": "../../packages/mcp"
+    }
   ]
 }

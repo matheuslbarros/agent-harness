@@ -135,7 +135,7 @@ function toFunctionTool(spec: ToolSpec): FunctionTool {
     name: spec.name,
     description: spec.description,
     parameters: { ...spec.inputSchema },
-    strict: true,
+    strict: spec.strict ?? true,
   };
 }
 

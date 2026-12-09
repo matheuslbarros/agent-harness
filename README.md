@@ -20,8 +20,8 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 9   | Memory reflection        | Done: a review on `/exit` or `/reflect`; you approve each change      |
 | 10  | Subagents                | Done: a `task` tool, built-in and markdown agents, parallel runs      |
 | 11  | Context management       | Done: long outputs saved to files, server-side compaction, caching    |
-| 12  | MCP tools                | Next                                                                  |
-| 13  | Ship it                  |                                                                       |
+| 12  | MCP tools                | Done: stdio servers from config files, each call approved             |
+| 13  | Ship it                  | Next                                                                  |
 
 ## How it fits together
 
@@ -39,7 +39,7 @@ apps/cli ──input──▶ core: runTurn loop ──request──▶ ModelPro
 - **`apps/cli`**: a terminal chat that streams the answer and prints token usage after each turn.
 - **`packages/tools`**: tools defined with a Zod schema. The schema becomes the JSON schema the model sees, and every input is checked against it before the tool runs, so a malformed or cut-off input becomes an error result instead of a crash. The read tools (`read_file`, `ls`, `glob`, `grep`) and write tools (`write_file`, `edit_file`) only see one workspace folder: paths that leave it by `..`, an absolute path or a symlink are refused, `.git` can't be written, and long outputs are cut. A write runs only after you approve it, and a file must be read before it is changed, so the agent can't overwrite what it hasn't seen. `write_todos` keeps the agent's plan for multi-step work, and the chat prints it each time it changes.
 - **`packages/context`**: skills and memory. A skill is a folder with a `SKILL.md` (YAML frontmatter with `name` and `description`, then instructions). Only names and descriptions go into the system prompt; the model calls `load_skill` for the full text when a task fits. Skill folders are read-only to the agent.
-- **`packages/mcp`**: added with its milestone.
+- **`packages/mcp`**: starts MCP servers over stdio and turns their tools into `mcp__<server>__<tool>` tools that ask before each call.
 
 ## Rules the loop keeps
 
@@ -131,6 +131,21 @@ Three things keep long sessions inside the model's context window:
 - **Server-side compaction.** Past 150,000 input tokens, the provider summarizes earlier context itself: OpenAI with `context_management: [{type: "compaction"}]`, Anthropic with the `compact_20260112` edit. The summary comes back as an item the harness keeps and sends back, and the chat prints a line when it happens. For OpenAI, input before the latest compaction item is left out of later requests.
 - **Prompt caching.** Anthropic requests use automatic caching, and OpenAI requests carry a `prompt_cache_key` per session. The token line after each turn shows how much input was cached.
 
+## MCP servers
+
+MCP servers add tools from other programs. List them under `mcpServers` in `~/.harness/config.json` (yours) or `harness.config.json` in the workspace (the project's):
+
+```json
+{
+  "mcpServers": {
+    "fetch": { "command": "uvx", "args": ["mcp-server-fetch"] },
+    "notes": { "command": "node", "args": ["notes-server.js"], "env": { "NOTES_DIR": "./notes" } }
+  }
+}
+```
+
+Each server starts over stdio when the chat starts. Its tools show up as `mcp__<server>__<tool>`, and every call shows its arguments and waits for your `y`, `n` or `a`, since the harness can't tell what a tool does. A project's config file can start any program, so the harness asks before starting each of its servers; your own file's servers start without asking. A server gets a small set of environment variables (PATH, HOME and the like) plus the `env` you give it, never all of yours. Same-named servers in the project file replace yours, and `"disabled": true` switches one off. `/mcp` lists what's running. The client is `@modelcontextprotocol/client` 2.4 (2.5 came out the day before this was built, so it's left for later).
+
 ## Project layout
 
 ```
@@ -143,11 +158,15 @@ packages/
     test/     adapter tests on sample responses, shared contract tests, and each real SDK
               against a local server
   tools/
-    src/      tool definitions, the tool runner, the workspace and the read tools
+    src/      tool definitions, the tool runner, the workspace, read and write tools, todos,
+              the task tool for subagents, and saving long outputs
     test/     tool tests on temporary folders, and a read_file call through the real loop
   context/
-    src/      skill loader, load_skill, frontmatter parsing
-    test/     skill tests on temporary folders
+    src/      skills, memory, the memory review and agent definitions
+    test/     tests on temporary folders
+  mcp/
+    src/      MCP config loading and the stdio client
+    test/     tests against a small hand-written MCP server
 apps/
   cli/
     src/      arguments, REPL, event rendering, echo provider
