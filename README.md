@@ -30,51 +30,7 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-    you([You]) --> cli
-    subgraph cli [apps/cli]
-        repl[Chat REPL] ~~~ headless[Headless -p]
-    end
-    cli --> loop
-    cli -. writes .-> log[(Session log)]
-    config[(~/.harness/config.json<br/>harness.config.json<br/>.env)] -. settings .-> cli
-
-    subgraph core [packages/core]
-        loop[runTurn loop<br/>and session]
-    end
-    loop <--> providers
-    subgraph providers [packages/providers]
-        openai[OpenAI<br/>Responses API] ~~~ anthropic[Anthropic<br/>Messages API] ~~~ fake[Fake]
-    end
-
-    loop -- tool calls --> gate{{Approval gate}}
-    gate --> runner[Tool runner]
-    subgraph tools [packages/tools]
-        runner --> files[Files<br/>read, write, edit]
-        runner --> cmd[run_command]
-        runner --> web[web_search<br/>web_fetch]
-        runner --> todos[write_todos]
-        runner --> task[task]
-    end
-    files --> ws[(Workspace folder)]
-    cmd --> shell[[Your shell]]
-    web --> tavily[(Tavily)]
-    web --> internet[(Public web)]
-    task --> sub[Subagents<br/>fresh context]
-    sub --> runner
-
-    subgraph context [packages/context]
-        skills[Skills] ~~~ memory[Memory] ~~~ reflect[Memory review] ~~~ agents[Agent definitions]
-    end
-    runner --> context
-    context -. index in system prompt .-> loop
-
-    subgraph mcp [packages/mcp]
-        client[MCP client]
-    end
-    runner --> client --> servers[[MCP servers<br/>over stdio]]
-```
+![How agent-harness works: you, the agent loop, the model, the approval gate, the tools, your machine and the web, with context and a session log](docs/architecture.svg)
 
 Every tool call passes the approval gate. Reads go straight through; a change, a command that isn't on your allow list, a new website or an MCP tool waits for your `y`, `n` or `a`.
 
