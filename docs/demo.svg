@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="540" viewBox="0 0 900 540" role="img" aria-label="A terminal session with agent-harness: it fixes a bug after asking to approve the edit, runs the tests after asking to approve the command, and saves a preference to memory.">
+<style>text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:14px;white-space:pre}.b{font-weight:700}@media (prefers-reduced-motion:reduce){g[class]{animation:none!important;opacity:1!important}rect[class]{animation:none!important;opacity:0}}@keyframes l0{0%,3.307%{opacity:0}3.358%,96.947%{opacity:1}100%{opacity:0}}.l0{opacity:0;animation:l0 19.66s linear infinite}@keyframes t0{0%,3.307%{transform:translateX(0)}3.536%{transform:translateX(8.4px)}3.765%{transform:translateX(16.9px)}3.994%{transform:translateX(25.3px)}4.223%{transform:translateX(33.8px)}4.452%{transform:translateX(42.3px)}4.681%{transform:translateX(50.7px)}4.910%{transform:translateX(59.1px)}5.139%{transform:translateX(67.6px)}5.368%{transform:translateX(76.0px)}5.597%{transform:translateX(84.5px)}5.825%{transform:translateX(92.9px)}100%{transform:translateX(97px)}}.t0{animation:t0 19.66s step-end infinite}@keyframes l1{0%,8.878%{opacity:0}8.929%,96.947%{opacity:1}100%{opacity:0}}.l1{opacity:0;animation:l1 19.66s linear infinite}@keyframes l2{0%,9.641%{opacity:0}9.692%,96.947%{opacity:1}100%{opacity:0}}.l2{opacity:0;animation:l2 19.66s linear infinite}@keyframes l4{0%,12.694%{opacity:0}12.745%,96.947%{opacity:1}100%{opacity:0}}.l4{opacity:0;animation:l4 19.66s linear infinite}@keyframes t4{0%,12.694%{transform:translateX(0)}12.923%{transform:translateX(8.4px)}13.152%{transform:translateX(16.9px)}13.381%{transform:translateX(25.3px)}13.610%{transform:translateX(33.8px)}13.839%{transform:translateX(42.3px)}14.068%{transform:translateX(50.7px)}14.297%{transform:translateX(59.1px)}14.526%{transform:translateX(67.6px)}14.755%{transform:translateX(76.0px)}14.983%{transform:translateX(84.5px)}15.212%{transform:translateX(92.9px)}15.441%{transform:translateX(101.4px)}15.670%{transform:translateX(109.8px)}15.899%{transform:translateX(118.3px)}16.128%{transform:translateX(126.7px)}16.357%{transform:translateX(135.2px)}16.586%{transform:translateX(143.6px)}16.815%{transform:translateX(152.1px)}17.044%{transform:translateX(160.5px)}17.273%{transform:translateX(169.0px)}17.502%{transform:translateX(177.4px)}17.731%{transform:translateX(185.9px)}17.960%{transform:translateX(194.3px)}18.189%{transform:translateX(202.8px)}18.418%{transform:translateX(211.2px)}18.647%{transform:translateX(219.7px)}18.876%{transform:translateX(228.1px)}19.105%{transform:translateX(236.6px)}19.334%{transform:translateX(245.0px)}19.562%{transform:translateX(253.5px)}19.791%{transform:translateX(261.9px)}20.020%{transform:translateX(270.4px)}20.249%{transform:translateX(278.8px)}20.478%{transform:translateX(287.3px)}20.707%{transform:translateX(295.8px)}20.936%{transform:translateX(304.2px)}21.165%{transform:translateX(312.6px)}21.394%{transform:translateX(321.1px)}21.623%{transform:translateX(329.5px)}21.852%{transform:translateX(338.0px)}22.081%{transform:translateX(346.4px)}22.310%{transform:translateX(354.9px)}100%{transform:translateX(359px)}}.t4{animation:t4 19.66s step-end infinite}@keyframes l5{0%,26.889%{opacity:0}26.940%,96.947%{opacity:1}100%{opacity:0}}.l5{opacity:0;animation:l5 19.66s linear infinite}@keyframes l6{0%,30.959%{opacity:0}31.010%,96.947%{opacity:1}100%{opacity:0}}.l6{opacity:0;animation:l6 19.66s linear infinite}@keyframes l7{0%,32.485%{opacity:0}32.536%,96.947%{opacity:1}100%{opacity:0}}.l7{opacity:0;animation:l7 19.66s linear infinite}@keyframes l8{0%,33.249%{opacity:0}33.299%,96.947%{opacity:1}100%{opacity:0}}.l8{opacity:0;animation:l8 19.66s linear infinite}@keyframes l9{0%,34.012%{opacity:0}34.063%,96.947%{opacity:1}100%{opacity:0}}.l9{opacity:0;animation:l9 19.66s linear infinite}@keyframes l10{0%,34.775%{opacity:0}34.826%,96.947%{opacity:1}100%{opacity:0}}.l10{opacity:0;animation:l10 19.66s linear infinite}@keyframes l11{0%,37.319%{opacity:0}37.370%,96.947%{opacity:1}100%{opacity:0}}.l11{opacity:0;animation:l11 19.66s linear infinite}@keyframes l12{0%,41.389%{opacity:0}41.440%,96.947%{opacity:1}100%{opacity:0}}.l12{opacity:0;animation:l12 19.66s linear infinite}@keyframes l13{0%,42.915%{opacity:0}42.966%,96.947%{opacity:1}100%{opacity:0}}.l13{opacity:0;animation:l13 19.66s linear infinite}@keyframes l14{0%,45.459%{opacity:0}45.510%,96.947%{opacity:1}100%{opacity:0}}.l14{opacity:0;animation:l14 19.66s linear infinite}@keyframes l15{0%,51.564%{opacity:0}51.615%,96.947%{opacity:1}100%{opacity:0}}.l15{opacity:0;animation:l15 19.66s linear infinite}@keyframes l16{0%,53.091%{opacity:0}53.142%,96.947%{opacity:1}100%{opacity:0}}.l16{opacity:0;animation:l16 19.66s linear infinite}@keyframes l18{0%,57.161%{opacity:0}57.212%,96.947%{opacity:1}100%{opacity:0}}.l18{opacity:0;animation:l18 19.66s linear infinite}@keyframes t18{0%,57.161%{transform:translateX(0)}57.390%{transform:translateX(8.4px)}57.619%{transform:translateX(16.9px)}57.848%{transform:translateX(25.3px)}58.077%{transform:translateX(33.8px)}58.306%{transform:translateX(42.3px)}58.535%{transform:translateX(50.7px)}58.764%{transform:translateX(59.1px)}58.993%{transform:translateX(67.6px)}59.222%{transform:translateX(76.0px)}59.451%{transform:translateX(84.5px)}59.679%{transform:translateX(92.9px)}59.908%{transform:translateX(101.4px)}60.137%{transform:translateX(109.8px)}60.366%{transform:translateX(118.3px)}60.595%{transform:translateX(126.7px)}60.824%{transform:translateX(135.2px)}61.053%{transform:translateX(143.6px)}61.282%{transform:translateX(152.1px)}61.511%{transform:translateX(160.5px)}61.740%{transform:translateX(169.0px)}61.969%{transform:translateX(177.4px)}62.198%{transform:translateX(185.9px)}62.427%{transform:translateX(194.3px)}62.656%{transform:translateX(202.8px)}62.885%{transform:translateX(211.2px)}63.114%{transform:translateX(219.7px)}63.343%{transform:translateX(228.1px)}63.572%{transform:translateX(236.6px)}63.801%{transform:translateX(245.0px)}64.030%{transform:translateX(253.5px)}64.258%{transform:translateX(261.9px)}64.487%{transform:translateX(270.4px)}64.716%{transform:translateX(278.8px)}64.945%{transform:translateX(287.3px)}65.174%{transform:translateX(295.8px)}65.403%{transform:translateX(304.2px)}100%{transform:translateX(309px)}}.t18{animation:t18 19.66s step-end infinite}@keyframes l19{0%,69.982%{opacity:0}70.033%,96.947%{opacity:1}100%{opacity:0}}.l19{opacity:0;animation:l19 19.66s linear infinite}@keyframes l20{0%,71.509%{opacity:0}71.559%,96.947%{opacity:1}100%{opacity:0}}.l20{opacity:0;animation:l20 19.66s linear infinite}@keyframes l21{0%,74.561%{opacity:0}74.612%,96.947%{opacity:1}100%{opacity:0}}.l21{opacity:0;animation:l21 19.66s linear infinite}</style>
+<rect width="900" height="540" rx="10" fill="#0d1117"/>
+<rect width="900" height="36" rx="10" fill="#161b22"/>
+<rect y="26" width="900" height="10" fill="#161b22"/>
+<circle cx="22" cy="18" r="6" fill="#ff5f57"/><circle cx="42" cy="18" r="6" fill="#febc2e"/><circle cx="62" cy="18" r="6" fill="#28c840"/>
+<text x="450" y="23" fill="#8b949e" text-anchor="middle" style="font-size:13px">agent-harness</text>
+<g class="l0"><text x="20" y="62" fill="#e6edf3">$ npm start</text>
+<rect class="t0" x="20" y="48" width="97" height="21" fill="#0d1117"/>
+</g>
+<g class="l1"><text x="20" y="83" fill="#8b949e">agent-harness (study project): openai gpt-6.2-astra, effort high</text>
+</g>
+<g class="l2"><text x="20" y="104" fill="#8b949e">Workspace: ~/demo (you approve every change)</text>
+</g>
+<g class="l4"><text x="20" y="146" fill="#79c0ff">&gt; Fix the bug in calc.py and run the tests</text>
+<rect class="t4" x="20" y="132" width="359" height="21" fill="#0d1117"/>
+</g>
+<g class="l5"><text x="20" y="167" fill="#8b949e">→ read_file {"path":"calc.py"}</text>
+</g>
+<g class="l6"><text x="20" y="188" fill="#8b949e">→ edit_file {"path":"calc.py","old_string":"return a - b","new_string":"return a + b"}</text>
+</g>
+<g class="l7"><text x="20" y="209" fill="#e6edf3" class="b">? Change calc.py (edit_file)</text>
+</g>
+<g class="l8"><text x="20" y="230" fill="#8b949e"> def add(a, b):</text>
+</g>
+<g class="l9"><text x="20" y="251" fill="#f85149">-    return a - b</text>
+</g>
+<g class="l10"><text x="20" y="272" fill="#3fb950">+    return a + b</text>
+</g>
+<g class="l11"><text x="20" y="293" fill="#d2a8ff">Allow? (y)es, (n)o, (a)lways for this tool in this session: y</text>
+</g>
+<g class="l12"><text x="20" y="314" fill="#8b949e">→ run_command {"command":"python -m unittest"}</text>
+</g>
+<g class="l13"><text x="20" y="335" fill="#e6edf3" class="b">? Run: python -m unittest (run_command)</text>
+</g>
+<g class="l14"><text x="20" y="356" fill="#d2a8ff">Allow? (y)es, (n)o, (a)lways for this exact command in this session: a</text>
+</g>
+<g class="l15"><text x="20" y="377" fill="#e6edf3">Fixed add() in calc.py: it returned a - b and now returns a + b. All 3 tests pass.</text>
+</g>
+<g class="l16"><text x="20" y="398" fill="#8b949e">[tokens: 6182 in (3072 cached), 148 out]</text>
+</g>
+<g class="l18"><text x="20" y="440" fill="#79c0ff">&gt; Remember that I like short answers</text>
+<rect class="t18" x="20" y="426" width="309" height="21" fill="#0d1117"/>
+</g>
+<g class="l19"><text x="20" y="461" fill="#8b949e">→ memory_write {"path":"user/answer-style.md","description":"How the user likes answers"…</text>
+</g>
+<g class="l20"><text x="20" y="482" fill="#3fb950">(memory saved: user/answer-style.md)</text>
+</g>
+<g class="l21"><text x="20" y="503" fill="#e6edf3">Got it: short answers from now on, in every project.</text>
+</g>
+</svg>

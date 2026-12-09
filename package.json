@@ -13,7 +13,8 @@
     "test": "vitest run",
     "typecheck": "tsc -b",
     "lint": "biome check .",
-    "format": "biome check --write ."
+    "format": "biome check --write .",
+    "demo": "node scripts/make-demo.ts"
   },
   "engines": {
     "node": ">=22.18"

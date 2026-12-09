@@ -1,12 +1,12 @@
 # Smoke tasks
 
-Five short runs to try the harness against a real model. Everything here was built and tested offline with fake providers, so these are the first live checks. Each one costs a few cents of API usage.
+Eight short runs to try the harness against a real model. Everything here was built and tested offline with fake providers, so these are the first live checks. Each one costs a few cents of API usage.
 
 Set up first:
 
 ```sh
 npm install
-cp .env.example .env   # put OPENAI_API_KEY in it
+cp .env.example .env   # put OPENAI_API_KEY in it, and TAVILY_API_KEY for task 7
 ```
 
 For Anthropic, sign in with `ant auth login` or set `ANTHROPIC_API_KEY` in `.env`, then add `--provider anthropic` to each command below. Run each task once with each provider if you can, because the two adapters are separate code.
@@ -71,7 +71,7 @@ Headless:
 npm start -- --workspace ../harness-smoke -p "Use two researcher subagents in parallel: one lists every file here, one counts the lines in calc.py. Then sum it up in one sentence."
 ```
 
-Expect: progress for `researcher #1` and `researcher #2` on stderr, and one sentence on stdout. The exit code (`echo $?`) is 0. Headless runs can read but not change anything.
+Expect: progress for `researcher #1` and `researcher #2` on stderr, and one sentence on stdout. The exit code (`echo $?`) is 0. Headless runs can read but not change anything, and only run commands on your allow list.
 
 Then open the newest folder in `../harness-smoke/.harness/sessions/` and check `session.jsonl`: one JSON object per line, starting with the session's settings and ending with `turn_end`.
 
@@ -82,6 +82,41 @@ Optional, MCP: if you have `uv` installed, put this in `../harness-smoke/harness
 ```
 
 `/mcp` should list the server and its tools, and each call should ask you first.
+
+## 6. Commands and the allow list
+
+Add a test file to the scratch workspace (skip this if task 2 already left `calc.py` fixed and you want to see a failure first):
+
+```sh
+printf 'import unittest\nfrom calc import add\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n\nunittest.main()\n' > ../harness-smoke/test_calc.py
+```
+
+In the chat, `/tools` should list `run_command` as asking first. Ask: `Run the tests in test_calc.py and tell me if they pass.`
+
+Expect: `? Run: python test_calc.py (run_command)` or similar, with `(a)lways for this exact command`. Answer `y`, and the answer reports the exit code and the result. Then ask: `Run ls | wc -l.` It asks even if you answered `a` before, because a pipe always asks.
+
+Now add an allow list and restart the chat:
+
+```sh
+mkdir -p ~/.harness
+echo '{ "allowedCommands": ["ls", "python test_calc.py"] }' > ~/.harness/config.json
+```
+
+(If you already have a `~/.harness/config.json`, add the key to it instead of replacing the file.) Ask it to list the files and run the tests again: both run without asking. `ls; rm calc.py` or `python test_calc.py && echo ok` still asks; say `n`.
+
+## 7. Web search and fetch
+
+Needs `TAVILY_API_KEY` in `.env`. Without it, the chat starts with a line saying web search is off, and that's the check.
+
+Ask: `Search the web for what's new in Python 3.14, then read the official What's New page and give me three points.`
+
+Expect: a `web_search` call with no question, then `web_fetch` asking `Fetch …` with `(a)lways for every page on docs.python.org`. Answer `a`; a second page on the same site doesn't ask again. Ask it to fetch `http://localhost:8080` and check it refuses without asking you.
+
+## 8. Writing a skill
+
+Ask: `Make me a skill called shout that answers in capital letters. Put it in my user skills.`
+
+Expect: a `write_file` call to `~/.harness/skills/shout/SKILL.md` with a diff and `y/n/a`. Answer `y`. `/skills` won't show it yet; restart the chat and it's there, and `/shout hello` answers in capitals. Delete `~/.harness/skills/shout` when you're done.
 
 ## If something fails
 

@@ -4,6 +4,10 @@
 
 A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through one provider interface. It's built in small milestones, and each one ends with something you can run and a test suite that stays green.
 
+![A terminal session: the agent reads calc.py, asks before an edit and a test run, fixes the bug, then saves a memory](docs/demo.svg)
+
+<sub>An illustration of a session, drawn in the CLI's real output format. `npm run demo` regenerates it from `scripts/make-demo.ts`.</sub>
+
 ## Status
 
 | #   | Milestone                | State                                                                 |
@@ -22,23 +26,63 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 11  | Context management       | Done: long outputs saved to files, server-side compaction, caching    |
 | 12  | MCP tools                | Done: stdio servers from config files, each call approved             |
 | 13  | Ship it                  | Done: session log, headless `-p` mode and live smoke tasks            |
+| 14  | Commands and the web     | Done: `run_command`, `web_search` (Tavily), `web_fetch`, offline only |
 
 ## How it fits together
 
+```mermaid
+flowchart LR
+    you([You]) --> cli
+    subgraph cli [apps/cli]
+        repl[Chat REPL] ~~~ headless[Headless -p]
+    end
+    cli --> loop
+    cli -. writes .-> log[(Session log)]
+    config[(~/.harness/config.json<br/>harness.config.json<br/>.env)] -. settings .-> cli
+
+    subgraph core [packages/core]
+        loop[runTurn loop<br/>and session]
+    end
+    loop <--> providers
+    subgraph providers [packages/providers]
+        openai[OpenAI<br/>Responses API] ~~~ anthropic[Anthropic<br/>Messages API] ~~~ fake[Fake]
+    end
+
+    loop -- tool calls --> gate{{Approval gate}}
+    gate --> runner[Tool runner]
+    subgraph tools [packages/tools]
+        runner --> files[Files<br/>read, write, edit]
+        runner --> cmd[run_command]
+        runner --> web[web_search<br/>web_fetch]
+        runner --> todos[write_todos]
+        runner --> task[task]
+    end
+    files --> ws[(Workspace folder)]
+    cmd --> shell[[Your shell]]
+    web --> tavily[(Tavily)]
+    web --> internet[(Public web)]
+    task --> sub[Subagents<br/>fresh context]
+    sub --> runner
+
+    subgraph context [packages/context]
+        skills[Skills] ~~~ memory[Memory] ~~~ reflect[Memory review] ~~~ agents[Agent definitions]
+    end
+    runner --> context
+    context -. index in system prompt .-> loop
+
+    subgraph mcp [packages/mcp]
+        client[MCP client]
+    end
+    runner --> client --> servers[[MCP servers<br/>over stdio]]
 ```
-apps/cli ──input──▶ core: runTurn loop ──request──▶ ModelProvider (openai | anthropic | fake)
-   ▲                    │        ▲                         │
-   └──────events────────┘        └─────────stream──────────┘
-                        │
-                tool calls ▼
-        permission gate ─▶ tool registry ─▶ file tools, todos, skills, memory, task, MCP
-```
+
+Every tool call passes the approval gate. Reads go straight through; a change, a command that isn't on your allow list, a new website or an MCP tool waits for your `y`, `n` or `a`.
 
 - **`packages/core`**: neutral item types, the `ModelProvider` interface, `runTurn`, the session, the event bus and a scripted `FakeProvider` for tests. No runtime dependencies.
 - **`packages/providers`**: one adapter per API that maps neutral items to and from that API. The OpenAI adapter uses the Responses API with `store: false` and replays encrypted reasoning. The Anthropic adapter uses the Messages API with adaptive thinking, automatic prompt caching and server-side refusal fallbacks (a declined request is retried on a fallback model the API picks), and replays thinking blocks unchanged. Both pass the same contract tests.
 - **`apps/cli`**: a terminal chat that streams the answer and prints token usage after each turn.
-- **`packages/tools`**: tools defined with a Zod schema. The schema becomes the JSON schema the model sees, and every input is checked against it before the tool runs, so a malformed or cut-off input becomes an error result instead of a crash. The read tools (`read_file`, `ls`, `glob`, `grep`) and write tools (`write_file`, `edit_file`) only see one workspace folder: paths that leave it by `..`, an absolute path or a symlink are refused, `.git` can't be written, and long outputs are cut. A write runs only after you approve it, and a file must be read before it is changed, so the agent can't overwrite what it hasn't seen. `write_todos` keeps the agent's plan for multi-step work, and the chat prints it each time it changes.
-- **`packages/context`**: skills and memory. A skill is a folder with a `SKILL.md` (YAML frontmatter with `name` and `description`, then instructions). Only names and descriptions go into the system prompt; the model calls `load_skill` for the full text when a task fits. Skill folders are read-only to the agent.
+- **`packages/tools`**: tools defined with a Zod schema. The schema becomes the JSON schema the model sees, and every input is checked against it before the tool runs, so a malformed or cut-off input becomes an error result instead of a crash. The read tools (`read_file`, `ls`, `glob`, `grep`) and write tools (`write_file`, `edit_file`) only see one workspace folder: paths that leave it by `..`, an absolute path or a symlink are refused, `.git` can't be written, and long outputs are cut. A write runs only after you approve it, and a file must be read before it is changed, so the agent can't overwrite what it hasn't seen. `write_todos` keeps the agent's plan for multi-step work, and the chat prints it each time it changes. `run_command` runs shell commands in the workspace, and `web_search` and `web_fetch` reach the web (see below).
+- **`packages/context`**: skills and memory. A skill is a folder with a `SKILL.md` (YAML frontmatter with `name` and `description`, then instructions). Only names and descriptions go into the system prompt; the model calls `load_skill` for the full text when a task fits. The agent can write skills and agents, with your approval.
 - **`packages/mcp`**: starts MCP servers over stdio and turns their tools into `mcp__<server>__<tool>` tools that ask before each call.
 
 ## Rules the loop keeps
@@ -62,7 +106,7 @@ npm run typecheck
 npm run lint
 ```
 
-To chat, copy `.env.example` to `.env`, fill in the key for the provider you use, then run:
+To chat, copy `.env.example` to `.env`, fill in the key for the provider you use (and `TAVILY_API_KEY` for web search), then run:
 
 ```sh
 npm start                          # gpt-6.2-astra, effort high
@@ -76,17 +120,41 @@ npm start -- -p "Summarize README.md"  # one request, no chat
 
 For Anthropic, sign in with `ant auth login` or set `ANTHROPIC_API_KEY` in `.env`.
 
-In the chat, `/help` lists commands and `/exit` (or Ctrl+D) leaves. The agent works in the workspace, which is the folder you start it from unless you pass `--workspace`. Before any change it shows a diff and asks: `y` allows it, `n` refuses it, and `a` allows that tool for the rest of the session. It can't run commands.
+In the chat, `/help` lists commands, `/tools` lists the agent's tools and which of them ask first, and `/exit` (or `exit`, `quit`, Ctrl+D) leaves. The agent works in the workspace, which is the folder you start it from unless you pass `--workspace`. Before any change it shows a diff and asks: `y` allows it, `n` refuses it, and `a` allows it for the rest of the session. What `a` covers depends on the tool: a file tool, that tool; a command, that exact command; `web_fetch`, that website.
+
+`npm run demo` regenerates the animation at the top of this page.
+
+## Running commands
+
+`run_command` runs a shell command (`/bin/sh -c`) in the workspace and returns its output and exit code. It stops after 120 seconds unless the model asks for longer (up to 600), and it doesn't see your API keys. There's no sandbox: a command runs as you and can touch anything you can, so read each one before you say yes.
+
+Commands ask first unless they're on your allow list in `~/.harness/config.json`:
+
+```json
+{
+  "allowedCommands": ["ls", "git status", "git diff", "npm test", "python -m unittest"],
+  "allowedDomains": ["docs.python.org", "developer.mozilla.org"]
+}
+```
+
+An entry matches a command that starts with the same words, so `git status` covers `git status --short` but not `git push`. A command with shell syntax (`;`, `&&`, `|`, `>`, `$`, backticks and the like) always asks, so an allowed command can't carry another one along. The lists are read only from your own config file, never from a project's `harness.config.json`, so a repo you clone can't allow itself commands.
+
+## Web search and fetch
+
+- **`web_search`** asks [Tavily](https://tavily.com) and returns titles, links and short extracts. It's added only when `TAVILY_API_KEY` is set; otherwise the chat says it's off. Searches don't ask first.
+- **`web_fetch`** reads one public page and returns it as text, with links kept as `[text](url)`. It asks once per website, unless the site is in `allowedDomains` (subdomains count). It refuses private and local addresses, follows redirects only within the same site, stops at 5 MB and reads HTML, text and JSON, not PDFs.
+
+The built-in `researcher` helper can use both.
 
 ## Headless mode and session logs
 
-`-p` (or `--prompt`) runs one request with no chat. The answer goes to stdout and everything else (tool calls, subagent progress, token counts) to stderr, so you can pipe the answer on. The exit code is 0 when the agent finished and 1 otherwise. With no one to approve, the agent can read but not change anything, project MCP servers don't start, and there's no memory review.
+`-p` (or `--prompt`) runs one request with no chat. The answer goes to stdout and everything else (tool calls, subagent progress, token counts) to stderr, so you can pipe the answer on. The exit code is 0 when the agent finished and 1 otherwise. With no one to approve, the agent can read but not change anything, and only commands on your allow list run. Project MCP servers don't start, and there's no memory review.
 
 Every session, chat or headless, writes `<workspace>/.harness/sessions/<session-id>/session.jsonl`: one JSON object per line for the session's settings, each user message, assistant message and tool call, tool results, token usage, compactions and the end of each turn. It's the first place to look when a run goes wrong. The folder has its own `.gitignore`.
 
 ## Trying it live
 
-Everything above was built and tested offline with fake providers. [SMOKE.md](SMOKE.md) has five short tasks to run against OpenAI and Anthropic: reading, an approved edit, a skill, memory across sessions, and subagents in headless mode.
+Everything above was built and tested offline with fake providers. [SMOKE.md](SMOKE.md) has short tasks to run against OpenAI and Anthropic: reading, an approved edit, a skill, memory across sessions, subagents in headless mode, commands and the allow list, the web tools, and writing a skill.
 
 ## Skills
 
@@ -98,7 +166,7 @@ Skills live in `~/.harness/skills/` (yours, for every project) and `<workspace>/
   examples.md   any files the instructions point to
 ```
 
-This repo ships one, `commit-message`, as an example. In the chat, `/skills` lists them and `/commit-message <request>` sends a request with that skill attached. Otherwise the agent loads a skill itself when a task matches its description, so write descriptions that say what the skill does and when to use it.
+This repo ships one, `commit-message`, as an example. The agent can also write skills, in either folder, and each file it writes asks first. A new skill shows up in the next session. In the chat, `/skills` lists them and `/commit-message <request>` sends a request with that skill attached. Otherwise the agent loads a skill itself when a task matches its description, so write descriptions that say what the skill does and when to use it.
 
 ## Memory
 
@@ -132,7 +200,7 @@ model: gpt-6.1-terra # optional; the main model by default
 You review code for correctness bugs. Report each with its file and line.
 ```
 
-`/agents` lists them. Helpers show progress as one line per tool call, prefixed with their name.
+The agent can write these files too, with your approval; a new agent loads in the next session. `/agents` lists them. Helpers show progress as one line per tool call, prefixed with their name.
 
 ## Context management
 
@@ -170,7 +238,8 @@ packages/
               against a local server
   tools/
     src/      tool definitions, the tool runner, the workspace, read and write tools, todos,
-              the task tool for subagents, and saving long outputs
+              run_command, web_search and web_fetch, the task tool for subagents, and saving
+              long outputs
     test/     tool tests on temporary folders, and a read_file call through the real loop
   context/
     src/      skills, memory, the memory review and agent definitions
@@ -180,8 +249,11 @@ packages/
     test/     tests against a small hand-written MCP server
 apps/
   cli/
-    src/      arguments, REPL, event rendering, headless mode, the session log, echo provider
+    src/      arguments, REPL, event rendering, headless mode, the session log, user settings,
+              echo provider
     test/     CLI tests
+scripts/      make-demo.ts, which draws docs/demo.svg
+docs/         the demo animation
 ```
 
 Relative imports use `.ts` extensions with `rewriteRelativeImportExtensions`, so the same files run under Vitest, Node's type stripping and `tsc`.
