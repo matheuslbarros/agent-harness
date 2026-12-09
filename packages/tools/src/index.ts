@@ -27,5 +27,5 @@ export {
   type ToolContext,
   toToolSpec,
 } from "./tool.ts";
-export { Workspace } from "./workspace.ts";
+export { Workspace, type WorkspaceOptions } from "./workspace.ts";
 export { editFileTool, writeFileTool, writeTools } from "./write-tools.ts";

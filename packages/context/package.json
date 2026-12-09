@@ -1,0 +1,22 @@
+{
+  "name": "@harness/context",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Skills and memory for the study harness: markdown files the agent loads when it needs them.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@harness/core": "*",
+    "@harness/tools": "*",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}

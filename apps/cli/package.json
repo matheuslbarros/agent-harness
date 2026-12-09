@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@harness/context": "*",
     "@harness/core": "*",
     "@harness/providers": "*",
     "@harness/tools": "*"

@@ -2,28 +2,39 @@ import { realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ToolError } from "./errors.ts";
 
+export interface WorkspaceOptions {
+  /** Extra folders the tools may read but never write, such as skill folders. */
+  readonly readOnlyFolders?: readonly string[];
+}
+
 /**
  * The one folder the tools may touch. Every path is resolved against it, and a path that
- * leaves it, by `..`, an absolute path or a symlink, is refused.
+ * leaves it, by `..`, an absolute path or a symlink, is refused. Read-only folders can be
+ * read by absolute path, and nothing inside them can be written, even inside the workspace.
  */
 export class Workspace {
   readonly root: string;
+  readonly readOnlyFolders: readonly string[];
 
-  private constructor(root: string) {
+  private constructor(root: string, readOnlyFolders: readonly string[]) {
     this.root = root;
+    this.readOnlyFolders = readOnlyFolders;
   }
 
-  static async open(folder: string): Promise<Workspace> {
+  static async open(folder: string, options: WorkspaceOptions = {}): Promise<Workspace> {
     const root = await realpath(resolve(folder));
     const info = await stat(root);
     if (!info.isDirectory()) throw new Error(`The workspace must be a folder: ${folder}`);
-    return new Workspace(root);
+    const readOnly = await Promise.all(
+      (options.readOnlyFolders ?? []).map((path) => realpath(resolve(path))),
+    );
+    return new Workspace(root, readOnly);
   }
 
   /** Returns the real absolute path for a path the model gave, or throws a ToolError. */
   async resolve(path: string): Promise<string> {
     const candidate = resolve(this.root, path);
-    if (!this.contains(candidate)) throw outsideError(path);
+    if (!this.mayRead(candidate)) throw outsideError(path);
 
     let real: string;
     try {
@@ -32,7 +43,7 @@ export class Workspace {
       if (isNotFound(error)) throw new ToolError(`No such file or folder: ${path}`);
       throw error;
     }
-    if (!this.contains(real)) throw outsideError(path);
+    if (!this.mayRead(real)) throw outsideError(path);
     return real;
   }
 
@@ -43,6 +54,7 @@ export class Workspace {
   async resolveForWrite(path: string): Promise<string> {
     const candidate = resolve(this.root, path);
     if (!this.contains(candidate)) throw outsideError(path, "changed");
+    if (this.isReadOnly(candidate)) throw readOnlyError(path);
     if (relative(this.root, candidate).split(sep).includes(".git")) {
       throw new ToolError(`${path} is inside .git, which the agent may not change.`);
     }
@@ -60,6 +72,7 @@ export class Workspace {
       }
     }
     if (!this.contains(existing)) throw outsideError(path, "changed");
+    if (this.isReadOnly(existing)) throw readOnlyError(path);
     const target = missing.length === 0 ? existing : join(existing, ...missing);
     if (missing.length === 0 && (await stat(target)).isDirectory()) {
       throw new ToolError(`${path} is a folder, not a file.`);
@@ -67,16 +80,33 @@ export class Workspace {
     return target;
   }
 
-  /** The path as the model should see it: relative to the root, with forward slashes. */
+  /** The path as the model should see it: relative to the root with forward slashes, or absolute. */
   display(absolute: string): string {
+    if (!this.contains(absolute)) return absolute;
     const rel = relative(this.root, absolute);
     return rel === "" ? "." : rel.split(sep).join("/");
   }
 
   contains(absolute: string): boolean {
-    const rel = relative(this.root, absolute);
-    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+    return isInside(this.root, absolute);
   }
+
+  private mayRead(absolute: string): boolean {
+    return this.contains(absolute) || this.isReadOnly(absolute);
+  }
+
+  private isReadOnly(absolute: string): boolean {
+    return this.readOnlyFolders.some((folder) => isInside(folder, absolute));
+  }
+}
+
+function isInside(folder: string, absolute: string): boolean {
+  const rel = relative(folder, absolute);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function readOnlyError(path: string): ToolError {
+  return new ToolError(`${path} is in a read-only folder (skills can be read but not changed).`);
 }
 
 function outsideError(path: string, verb = "read"): ToolError {

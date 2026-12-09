@@ -11,6 +11,9 @@
       "path": "packages/tools"
     },
     {
+      "path": "packages/context"
+    },
+    {
       "path": "apps/cli"
     }
   ]

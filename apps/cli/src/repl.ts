@@ -1,41 +1,77 @@
 import { runTurn, type Session } from "@harness/core";
+import type { ReadLine } from "./approve.ts";
 import type { Write } from "./render.ts";
 
-export const COMMANDS_HELP = `Commands:
-  /help   show this message
-  /exit   leave (Ctrl+D works too)
-`;
+export interface ReplCommand {
+  readonly name: string;
+  readonly usage?: string;
+  readonly help: string;
+  run(args: string): Promise<void> | void;
+}
+
+export interface ReplOptions {
+  readonly commands?: readonly ReplCommand[];
+  /** Turns an unknown /name into a message for the model (a skill), or returns null. */
+  readonly expand?: (name: string, args: string) => Promise<string | null>;
+}
+
+export function commandsHelp(commands: readonly ReplCommand[]): string {
+  const rows = [
+    ...commands.map((command) => [command.usage ?? `/${command.name}`, command.help]),
+    ["/help", "show this message"],
+    ["/exit", "leave (Ctrl+D works too)"],
+  ];
+  const width = Math.max(...rows.map(([usage]) => (usage ?? "").length));
+  return `Commands:\n${rows.map(([usage, help]) => `  ${(usage ?? "").padEnd(width)}  ${help}`).join("\n")}\n`;
+}
 
 /** Reads lines until /exit or the input ends. An API error ends the turn, not the chat. */
 export async function runRepl(
   session: Session,
-  readLine: () => Promise<string | null>,
+  readLine: ReadLine,
   write: Write,
+  options: ReplOptions = {},
 ): Promise<void> {
+  const commands = options.commands ?? [];
   while (true) {
     const line = await readLine();
-    if (line === null) {
-      return;
-    }
+    if (line === null) return;
     const input = line.trim();
-    if (input === "") {
-      continue;
-    }
-    if (input === "/exit") {
-      return;
-    }
-    if (input === "/help") {
-      write(COMMANDS_HELP);
-      continue;
-    }
+    if (input === "") continue;
+
+    let message = input;
     if (input.startsWith("/")) {
-      write(`Unknown command ${input}. Type /help for commands.\n`);
-      continue;
+      const [, name = "", args = ""] = /^\/(\S*)\s*([\s\S]*)$/.exec(input) ?? [];
+      if (name === "exit") return;
+      if (name === "help") {
+        write(commandsHelp(commands));
+        continue;
+      }
+      const command = commands.find((candidate) => candidate.name === name);
+      if (command !== undefined) {
+        try {
+          await command.run(args);
+        } catch (error) {
+          write(`Error: ${errorText(error)}\n`);
+        }
+        continue;
+      }
+      const expanded = (await options.expand?.(name, args)) ?? null;
+      if (expanded === null) {
+        write(`Unknown command ${input}. Type /help for commands.\n`);
+        continue;
+      }
+      message = expanded;
     }
+
     try {
-      await runTurn(session, input);
+      await runTurn(session, message);
     } catch (error) {
-      write(`\nError: ${error instanceof Error ? error.message : String(error)}\n\n`);
+      write(`\nError: ${errorText(error)}\n\n`);
     }
   }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

@@ -102,7 +102,7 @@ describe("runRepl", () => {
     expect(lines).toEqual(["never read"]);
     expect(out).toContain("You said: hello");
     expect(out).toContain("You said: again");
-    expect(out).toContain("/exit   leave");
+    expect(out).toMatch(/\/exit\s+leave/);
     expect(out).toContain("Unknown command /nope.");
     expect(session.items.filter((item) => item.type === "user")).toHaveLength(2);
   });

@@ -2,34 +2,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { type ModelProvider, Session } from "@harness/core";
+import type { ModelProvider } from "@harness/core";
 import { createAnthropicProvider, createOpenAIProvider } from "@harness/providers";
-import {
-  createToolContext,
-  createToolSet,
-  createWriteTodosTool,
-  readTools,
-  TodoList,
-  Workspace,
-  writeTools,
-} from "@harness/tools";
-import { createApprover, type ReadLine } from "./approve.ts";
+import { createApp } from "./app.ts";
+import type { ReadLine } from "./approve.ts";
 import { type CliOptions, parseCliArgs, USAGE, UsageError } from "./args.ts";
 import { EchoProvider } from "./echo-provider.ts";
-import { createRenderer, renderTodos } from "./render.ts";
 import { runRepl } from "./repl.ts";
-
-function buildSystemPrompt(workspace: Workspace): string {
-  return `You are a helpful assistant running inside a small study harness.
-Your workspace is the folder ${workspace.root}. Paths are relative to it.
-- Read with read_file, ls, glob and grep. Look at the files before you answer questions about them.
-- Change files with edit_file (small, exact replacements) or write_file (new files or full rewrites).
-  Read a file before you change it. The user approves every change, and may say no; if they do,
-  don't try the same change again, ask what they'd like instead.
-- For a task with three or more steps, plan it with write_todos first, then keep the list
-  current: one step in_progress at a time, marked completed as soon as it's done.
-- You can't run commands. Say when you're unsure.`;
-}
 
 async function main(): Promise<number> {
   let options: CliOptions;
@@ -61,13 +40,6 @@ async function main(): Promise<number> {
     console.error(`Could not start the ${options.provider} provider: ${errorMessage(error)}`);
     return 1;
   }
-  let workspace: Workspace;
-  try {
-    workspace = await Workspace.open(options.workspace ?? process.cwd());
-  } catch (error) {
-    console.error(`Could not open the workspace: ${errorMessage(error)}`);
-    return 1;
-  }
   const write = (text: string) => process.stdout.write(text);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   // The iterator buffers lines, so piped input isn't lost while a turn is running.
@@ -79,28 +51,30 @@ async function main(): Promise<number> {
     return next.done ? null : next.value;
   };
 
-  const todos = new TodoList();
-  todos.onChange((list) => write(renderTodos(list)));
-  const toolList = [...readTools(), ...writeTools(), createWriteTodosTool(todos)];
-  const tools = createToolSet(toolList, createToolContext(workspace), {
-    approve: createApprover(readLine, write),
-  });
-  const session = new Session({
-    provider,
-    systemPrompt: buildSystemPrompt(workspace),
-    tools: tools.specs,
-    executeTools: tools.execute,
-    effort: options.effort,
-  });
-  session.events.on(createRenderer(write));
-
-  const model = "model" in provider ? ` ${String(provider.model)}` : "";
-  console.log(`agent-harness (study project): ${provider.name}${model}, effort ${options.effort}`);
-  console.log(`Workspace: ${workspace.root} (you approve every change)`);
-  console.log("Type /help for commands.\n");
-
   try {
-    await runRepl(session, readLine, write);
+    let app: Awaited<ReturnType<typeof createApp>>;
+    try {
+      app = await createApp({
+        provider,
+        workspaceFolder: options.workspace ?? process.cwd(),
+        effort: options.effort,
+        readLine,
+        write,
+      });
+    } catch (error) {
+      console.error(`Could not start: ${errorMessage(error)}`);
+      return 1;
+    }
+
+    const model = "model" in provider ? ` ${String(provider.model)}` : "";
+    console.log(
+      `agent-harness (study project): ${provider.name}${model}, effort ${options.effort}`,
+    );
+    console.log(`Workspace: ${app.workspace.root} (you approve every change)`);
+    for (const notice of app.notices) console.log(notice);
+    console.log("Type /help for commands.\n");
+
+    await runRepl(app.session, readLine, write, app.repl);
   } finally {
     rl.close();
   }

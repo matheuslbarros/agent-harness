@@ -15,8 +15,8 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 4   | Read tools               | Done: read_file, ls, glob and grep, tested offline                    |
 | 5   | Writes with permission   | Done: write_file and edit_file, each change approved in the chat      |
 | 6   | Planning (`write_todos`) | Done: the plan prints in the chat as steps are ticked off             |
-| 7   | Skills                   | Next                                                                  |
-| 8   | Memory                   |                                                                       |
+| 7   | Skills                   | Done: SKILL.md folders, `load_skill`, `/skills` and `/<skill-name>`   |
+| 8   | Memory                   | Next                                                                  |
 | 9   | Memory reflection        |                                                                       |
 | 10  | Subagents                |                                                                       |
 | 11  | Context management       |                                                                       |
@@ -38,7 +38,8 @@ apps/cli ──input──▶ core: runTurn loop ──request──▶ ModelPro
 - **`packages/providers`**: one adapter per API that maps neutral items to and from that API. The OpenAI adapter uses the Responses API with `store: false` and replays encrypted reasoning. The Anthropic adapter uses the Messages API with adaptive thinking, automatic prompt caching and server-side refusal fallbacks (a declined request is retried on a fallback model the API picks), and replays thinking blocks unchanged. Both pass the same contract tests.
 - **`apps/cli`**: a terminal chat that streams the answer and prints token usage after each turn.
 - **`packages/tools`**: tools defined with a Zod schema. The schema becomes the JSON schema the model sees, and every input is checked against it before the tool runs, so a malformed or cut-off input becomes an error result instead of a crash. The read tools (`read_file`, `ls`, `glob`, `grep`) and write tools (`write_file`, `edit_file`) only see one workspace folder: paths that leave it by `..`, an absolute path or a symlink are refused, `.git` can't be written, and long outputs are cut. A write runs only after you approve it, and a file must be read before it is changed, so the agent can't overwrite what it hasn't seen. `write_todos` keeps the agent's plan for multi-step work, and the chat prints it each time it changes.
-- **`packages/context`**, **`packages/mcp`**: added as their milestones land.
+- **`packages/context`**: skills and memory. A skill is a folder with a `SKILL.md` (YAML frontmatter with `name` and `description`, then instructions). Only names and descriptions go into the system prompt; the model calls `load_skill` for the full text when a task fits. Skill folders are read-only to the agent.
+- **`packages/mcp`**: added with its milestone.
 
 ## Rules the loop keeps
 
@@ -76,6 +77,18 @@ For Anthropic, sign in with `ant auth login` or set `ANTHROPIC_API_KEY` in `.env
 
 In the chat, `/help` lists commands and `/exit` (or Ctrl+D) leaves. The agent works in the workspace, which is the folder you start it from unless you pass `--workspace`. Before any change it shows a diff and asks: `y` allows it, `n` refuses it, and `a` allows that tool for the rest of the session. It can't run commands.
 
+## Skills
+
+Skills live in `~/.harness/skills/` (yours, for every project) and `<workspace>/.harness/skills/` (one project's; a project skill with the same name wins). Each is a folder named after the skill:
+
+```
+.harness/skills/commit-message/
+  SKILL.md      frontmatter (name, description) and the instructions
+  examples.md   any files the instructions point to
+```
+
+This repo ships one, `commit-message`, as an example. In the chat, `/skills` lists them and `/commit-message <request>` sends a request with that skill attached. Otherwise the agent loads a skill itself when a task matches its description, so write descriptions that say what the skill does and when to use it.
+
 ## Project layout
 
 ```
@@ -90,6 +103,9 @@ packages/
   tools/
     src/      tool definitions, the tool runner, the workspace and the read tools
     test/     tool tests on temporary folders, and a read_file call through the real loop
+  context/
+    src/      skill loader, load_skill, frontmatter parsing
+    test/     skill tests on temporary folders
 apps/
   cli/
     src/      arguments, REPL, event rendering, echo provider
