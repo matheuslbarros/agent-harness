@@ -1,16 +1,37 @@
 import type { ToolSpec } from "@harness/core";
 import { z } from "zod";
+import { FileTracker } from "./file-tracker.ts";
 import type { Workspace } from "./workspace.ts";
 
 export interface ToolContext {
   readonly workspace: Workspace;
+  readonly files: FileTracker;
 }
+
+export function createToolContext(workspace: Workspace): ToolContext {
+  return { workspace, files: new FileTracker() };
+}
+
+/** What the user sees before approving a change. */
+export interface ChangePreview {
+  readonly summary: string;
+  readonly preview?: string;
+}
+
+/** read tools run freely; write tools wait for the user's approval. */
+export type ToolAccess = "read" | "write";
 
 /** A tool with a Zod schema for its input. The runner checks every input before `run` sees it. */
 export interface Tool<Input extends z.ZodType = z.ZodType> {
   readonly name: string;
   readonly description: string;
   readonly input: Input;
+  readonly access?: ToolAccess;
+  /**
+   * For write tools: works out the change and shows it for approval. It may throw a
+   * ToolError, so a change that would fail is reported before anyone is asked.
+   */
+  describe?(input: z.output<Input>, context: ToolContext): Promise<ChangePreview>;
   run(input: z.output<Input>, context: ToolContext): Promise<string>;
 }
 

@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type ModelProvider, Session } from "@harness/core";
 import { createAnthropicProvider, createOpenAIProvider } from "@harness/providers";
-import { createToolSet, readTools, Workspace } from "@harness/tools";
+import { createToolContext, createToolSet, readTools, Workspace, writeTools } from "@harness/tools";
+import { createApprover, type ReadLine } from "./approve.ts";
 import { type CliOptions, parseCliArgs, USAGE, UsageError } from "./args.ts";
 import { EchoProvider } from "./echo-provider.ts";
 import { createRenderer } from "./render.ts";
@@ -12,9 +13,12 @@ import { runRepl } from "./repl.ts";
 
 function buildSystemPrompt(workspace: Workspace): string {
   return `You are a helpful assistant running inside a small study harness.
-You can read files in the workspace folder ${workspace.root} with read_file, ls, glob and grep.
-Paths are relative to that folder. You can't change files or run commands yet.
-Look at the files before you answer questions about them, and say when you're unsure.`;
+Your workspace is the folder ${workspace.root}. Paths are relative to it.
+- Read with read_file, ls, glob and grep. Look at the files before you answer questions about them.
+- Change files with edit_file (small, exact replacements) or write_file (new files or full rewrites).
+  Read a file before you change it. The user approves every change, and may say no; if they do,
+  don't try the same change again, ask what they'd like instead.
+- You can't run commands. Say when you're unsure.`;
 }
 
 async function main(): Promise<number> {
@@ -54,7 +58,20 @@ async function main(): Promise<number> {
     console.error(`Could not open the workspace: ${errorMessage(error)}`);
     return 1;
   }
-  const tools = createToolSet(readTools(), { workspace });
+  const write = (text: string) => process.stdout.write(text);
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  // The iterator buffers lines, so piped input isn't lost while a turn is running.
+  const lines = rl[Symbol.asyncIterator]();
+  const readLine: ReadLine = async (prompt = "> ") => {
+    rl.setPrompt(prompt);
+    rl.prompt();
+    const next = await lines.next();
+    return next.done ? null : next.value;
+  };
+
+  const tools = createToolSet([...readTools(), ...writeTools()], createToolContext(workspace), {
+    approve: createApprover(readLine, write),
+  });
   const session = new Session({
     provider,
     systemPrompt: buildSystemPrompt(workspace),
@@ -62,22 +79,12 @@ async function main(): Promise<number> {
     executeTools: tools.execute,
     effort: options.effort,
   });
-  const write = (text: string) => process.stdout.write(text);
   session.events.on(createRenderer(write));
 
   const model = "model" in provider ? ` ${String(provider.model)}` : "";
   console.log(`agent-harness (study project): ${provider.name}${model}, effort ${options.effort}`);
-  console.log(`Workspace (read-only): ${workspace.root}`);
+  console.log(`Workspace: ${workspace.root} (you approve every change)`);
   console.log("Type /help for commands.\n");
-
-  const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: "> " });
-  // The iterator buffers lines, so piped input isn't lost while a turn is running.
-  const lines = rl[Symbol.asyncIterator]();
-  async function readLine(): Promise<string | null> {
-    rl.prompt();
-    const next = await lines.next();
-    return next.done ? null : next.value;
-  }
 
   try {
     await runRepl(session, readLine, write);

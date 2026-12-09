@@ -1,5 +1,23 @@
+export { lineDiff } from "./diff.ts";
 export { DuplicateToolError, ToolError } from "./errors.ts";
+export { FileTracker } from "./file-tracker.ts";
 export { globTool, grepTool, lsTool, readFileTool, readTools } from "./read-tools.ts";
-export { createToolSet, type ToolSet, type ToolSetOptions } from "./runner.ts";
-export { defineTool, type Tool, type ToolContext, toToolSpec } from "./tool.ts";
+export {
+  type ApprovalAnswer,
+  type ApprovalRequest,
+  type Approver,
+  createToolSet,
+  type ToolSet,
+  type ToolSetOptions,
+} from "./runner.ts";
+export {
+  type ChangePreview,
+  createToolContext,
+  defineTool,
+  type Tool,
+  type ToolAccess,
+  type ToolContext,
+  toToolSpec,
+} from "./tool.ts";
 export { Workspace } from "./workspace.ts";
+export { editFileTool, writeFileTool, writeTools } from "./write-tools.ts";

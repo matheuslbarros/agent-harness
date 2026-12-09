@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readTools } from "../src/read-tools.ts";
 import { createToolSet, type ToolSet } from "../src/runner.ts";
+import { createToolContext } from "../src/tool.ts";
 import { makeWorkspace } from "./helpers.ts";
 
 let tools: ToolSet;
@@ -17,7 +18,7 @@ beforeAll(async () => {
     "long.txt": Array.from({ length: 2_500 }, (_, i) => `line ${i + 1}`).join("\n"),
     "empty.txt": "",
   });
-  tools = createToolSet(readTools(), { workspace: made.workspace });
+  tools = createToolSet(readTools(), createToolContext(made.workspace));
   cleanup = made.cleanup;
 });
 afterAll(() => cleanup());

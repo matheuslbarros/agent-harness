@@ -2,6 +2,7 @@ import { FakeProvider, runTurn, Session } from "@harness/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { readTools } from "../src/read-tools.ts";
 import { createToolSet } from "../src/runner.ts";
+import { createToolContext } from "../src/tool.ts";
 import type { Workspace } from "../src/workspace.ts";
 import { makeWorkspace } from "./helpers.ts";
 
@@ -25,7 +26,7 @@ it("runs a read_file call inside a real session loop", async () => {
       return { text: output?.includes("42") ? "It says 42." : "I couldn't read it." };
     },
   ]);
-  const tools = createToolSet(readTools(), { workspace });
+  const tools = createToolSet(readTools(), createToolContext(workspace));
   const session = new Session({
     provider,
     systemPrompt: "test",

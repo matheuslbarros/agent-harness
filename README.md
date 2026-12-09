@@ -13,8 +13,8 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 2   | OpenAI provider and CLI  | Built and tested offline; not yet run against the live API            |
 | 3   | Anthropic provider       | Built and tested offline with shared contract tests; not yet run live |
 | 4   | Read tools               | Done: read_file, ls, glob and grep, tested offline                    |
-| 5   | Writes with permission   | Next                                                                  |
-| 6   | Planning (`write_todos`) |                                                                       |
+| 5   | Writes with permission   | Done: write_file and edit_file, each change approved in the chat      |
+| 6   | Planning (`write_todos`) | Next                                                                  |
 | 7   | Skills                   |                                                                       |
 | 8   | Memory                   |                                                                       |
 | 9   | Memory reflection        |                                                                       |
@@ -37,7 +37,7 @@ apps/cli ──input──▶ core: runTurn loop ──request──▶ ModelPro
 - **`packages/core`**: neutral item types, the `ModelProvider` interface, `runTurn`, the session, the event bus and a scripted `FakeProvider` for tests. No runtime dependencies.
 - **`packages/providers`**: one adapter per API that maps neutral items to and from that API. The OpenAI adapter uses the Responses API with `store: false` and replays encrypted reasoning. The Anthropic adapter uses the Messages API with adaptive thinking, automatic prompt caching and server-side refusal fallbacks (a declined request is retried on a fallback model the API picks), and replays thinking blocks unchanged. Both pass the same contract tests.
 - **`apps/cli`**: a terminal chat that streams the answer and prints token usage after each turn.
-- **`packages/tools`**: tools defined with a Zod schema. The schema becomes the JSON schema the model sees, and every input is checked against it before the tool runs, so a malformed or cut-off input becomes an error result instead of a crash. The read tools (`read_file`, `ls`, `glob`, `grep`) only see one workspace folder: paths that leave it by `..`, an absolute path or a symlink are refused, and long outputs are cut.
+- **`packages/tools`**: tools defined with a Zod schema. The schema becomes the JSON schema the model sees, and every input is checked against it before the tool runs, so a malformed or cut-off input becomes an error result instead of a crash. The read tools (`read_file`, `ls`, `glob`, `grep`) and write tools (`write_file`, `edit_file`) only see one workspace folder: paths that leave it by `..`, an absolute path or a symlink are refused, `.git` can't be written, and long outputs are cut. A write runs only after you approve it, and a file must be read before it is changed, so the agent can't overwrite what it hasn't seen.
 - **`packages/context`**, **`packages/mcp`**: added as their milestones land.
 
 ## Rules the loop keeps
@@ -74,7 +74,7 @@ npm start -- --workspace ../other  # let the agent read another folder
 
 For Anthropic, sign in with `ant auth login` or set `ANTHROPIC_API_KEY` in `.env`.
 
-In the chat, `/help` lists commands and `/exit` (or Ctrl+D) leaves. The agent can read files in the workspace, which is the folder you start it from unless you pass `--workspace`. It can't change files or run commands yet.
+In the chat, `/help` lists commands and `/exit` (or Ctrl+D) leaves. The agent works in the workspace, which is the folder you start it from unless you pass `--workspace`. Before any change it shows a diff and asks: `y` allows it, `n` refuses it, and `a` allows that tool for the rest of the session. It can't run commands.
 
 ## Project layout
 

@@ -46,9 +46,10 @@ export const readFileTool = defineTool({
       .nullable()
       .describe(`How many lines to read, up to ${DEFAULT_READ_LINES}. Null for the most allowed.`),
   }),
-  async run(input, { workspace }) {
+  async run(input, { workspace, files }) {
     const path = await workspace.resolve(input.path);
     const lines = splitLines(await readTextFile(path, input.path, MAX_FILE_BYTES));
+    await files.markSeen(path);
     if (lines.length === 0) return `${input.path} is empty.`;
 
     const start = (input.offset ?? 1) - 1;

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { DuplicateToolError, ToolError } from "../src/errors.ts";
+import { FileTracker } from "../src/file-tracker.ts";
 import { createToolSet } from "../src/runner.ts";
 import { defineTool, toToolSpec } from "../src/tool.ts";
 import type { Workspace } from "../src/workspace.ts";
 
-const context = { workspace: {} as Workspace };
+const context = { workspace: {} as Workspace, files: new FileTracker() };
 
 const echo = defineTool({
   name: "echo",

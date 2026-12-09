@@ -1,11 +1,22 @@
 import type { ToolCall, ToolExecutor, ToolResult, ToolSpec } from "@harness/core";
 import { z } from "zod";
 import { DuplicateToolError, ToolError } from "./errors.ts";
-import { type Tool, type ToolContext, toToolSpec } from "./tool.ts";
+import { type ChangePreview, type Tool, type ToolContext, toToolSpec } from "./tool.ts";
+
+export interface ApprovalRequest extends ChangePreview {
+  readonly tool: string;
+}
+
+/** "always" approves this tool for the rest of the session. */
+export type ApprovalAnswer = "yes" | "no" | "always";
+
+export type Approver = (request: ApprovalRequest) => Promise<ApprovalAnswer>;
 
 export interface ToolSetOptions {
   /** Longer outputs are cut so one tool call can't flood the context. */
   readonly maxOutputChars?: number;
+  /** Asks the user about write tools. Without it, every write is refused. */
+  readonly approve?: Approver;
 }
 
 export interface ToolSet {
@@ -26,20 +37,56 @@ export function createToolSet(
     if (byName.has(tool.name)) throw new DuplicateToolError(tool.name);
     byName.set(tool.name, tool);
   }
-  const maxChars = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS;
+  const run: RunSettings = {
+    byName,
+    context,
+    maxChars: options.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS,
+    gate: createGate(options.approve),
+  };
 
   async function execute(calls: readonly ToolCall[]): Promise<ToolResult[]> {
-    return Promise.all(calls.map((call) => runCall(byName, call, context, maxChars)));
+    return Promise.all(calls.map((call) => runCall(run, call)));
   }
 
   return { specs: tools.map(toToolSpec), execute };
 }
 
+interface RunSettings {
+  readonly byName: ReadonlyMap<string, Tool>;
+  readonly context: ToolContext;
+  readonly maxChars: number;
+  readonly gate: Gate;
+}
+
+type Gate = (tool: Tool, request: () => Promise<ChangePreview>) => Promise<string | null>;
+
+/**
+ * Asks about one write at a time, even when calls run in parallel, and remembers
+ * "always" per tool. Returns null when the write may go ahead, or why it may not.
+ */
+function createGate(approve: Approver | undefined): Gate {
+  const always = new Set<string>();
+  let queue: Promise<unknown> = Promise.resolve();
+
+  return async function gate(tool, request) {
+    if (tool.access !== "write" || always.has(tool.name)) return null;
+    if (approve === undefined)
+      return `${tool.name} needs the user's approval, and there's no way to ask here.`;
+
+    const turn = queue.then(async () => {
+      if (always.has(tool.name)) return null;
+      const answer = await approve({ tool: tool.name, ...(await request()) });
+      if (answer === "always") always.add(tool.name);
+      return answer === "no" ? "The user declined this change." : null;
+    });
+    queue = turn.catch(() => undefined);
+    return turn;
+  };
+}
+
 async function runCall(
-  byName: ReadonlyMap<string, Tool>,
+  { byName, context, maxChars, gate }: RunSettings,
   call: ToolCall,
-  context: ToolContext,
-  maxChars: number,
 ): Promise<ToolResult> {
   const tool = byName.get(call.name);
   if (tool === undefined) {
@@ -55,6 +102,14 @@ async function runCall(
   }
 
   try {
+    const describe = tool.describe;
+    const preview = async () =>
+      describe === undefined
+        ? { summary: `${call.name} ${JSON.stringify(call.input)}` }
+        : describe(parsed.data, context);
+    const refusal = await gate(tool, preview);
+    if (refusal !== null) return failure(call, refusal);
+
     const output = await tool.run(parsed.data, context);
     return { callId: call.id, output: limit(output, maxChars), isError: false };
   } catch (error) {
