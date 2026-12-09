@@ -12,6 +12,8 @@ describe("parseCliArgs", () => {
       model: undefined,
       effort: "high",
       workspace: undefined,
+      reflect: true,
+      reflectModel: undefined,
       help: false,
     });
   });
@@ -27,9 +29,20 @@ describe("parseCliArgs", () => {
         "low",
         "--workspace",
         "../w",
+        "--no-reflect",
+        "--reflect-model",
+        "small",
         "--help",
       ]),
-    ).toEqual({ provider: "fake", model: "m", effort: "low", workspace: "../w", help: true });
+    ).toEqual({
+      provider: "fake",
+      model: "m",
+      effort: "low",
+      workspace: "../w",
+      reflect: false,
+      reflectModel: "small",
+      help: true,
+    });
   });
 
   it("rejects unknown values and flags", () => {

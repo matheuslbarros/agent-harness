@@ -25,24 +25,27 @@ export function commandsHelp(commands: readonly ReplCommand[]): string {
   return `Commands:\n${rows.map(([usage, help]) => `  ${(usage ?? "").padEnd(width)}  ${help}`).join("\n")}\n`;
 }
 
+/** How the chat ended: /exit, or the input ran out (Ctrl+D or the end of piped input). */
+export type ReplEnd = "exit" | "eof";
+
 /** Reads lines until /exit or the input ends. An API error ends the turn, not the chat. */
 export async function runRepl(
   session: Session,
   readLine: ReadLine,
   write: Write,
   options: ReplOptions = {},
-): Promise<void> {
+): Promise<ReplEnd> {
   const commands = options.commands ?? [];
   while (true) {
     const line = await readLine();
-    if (line === null) return;
+    if (line === null) return "eof";
     const input = line.trim();
     if (input === "") continue;
 
     let message = input;
     if (input.startsWith("/")) {
       const [, name = "", args = ""] = /^\/(\S*)\s*([\s\S]*)$/.exec(input) ?? [];
-      if (name === "exit") return;
+      if (name === "exit") return "exit";
       if (name === "help") {
         write(commandsHelp(commands));
         continue;

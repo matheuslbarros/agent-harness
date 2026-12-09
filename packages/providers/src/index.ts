@@ -9,6 +9,7 @@ export {
   type CreateOpenAIProviderOptions,
   createOpenAIProvider,
   DEFAULT_OPENAI_MODEL,
+  DEFAULT_OPENAI_REFLECTION_MODEL,
   OpenAIProvider,
   type OpenAIProviderOptions,
   OpenAIResponseError,

@@ -8,6 +8,8 @@ export interface CliOptions {
   readonly model: string | undefined;
   readonly effort: Effort;
   readonly workspace: string | undefined;
+  readonly reflect: boolean;
+  readonly reflectModel: string | undefined;
   readonly help: boolean;
 }
 
@@ -18,6 +20,8 @@ Options:
   --model <id>        model id; defaults are gpt-6.2-astra and claude-opus-5-5
   --effort <level>    low, medium or high (default high)
   --workspace <dir>   the folder the agent may read (default: the current folder)
+  --no-reflect        skip the memory review when you leave with /exit
+  --reflect-model <id>  model for that review; defaults are gpt-6.1-terra and claude-opus-5-5
   --help              show this message
 
 In the chat, type /help for commands.`;
@@ -30,6 +34,8 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     model?: string;
     effort?: string;
     workspace?: string;
+    "no-reflect"?: boolean;
+    "reflect-model"?: string;
     help?: boolean;
   };
   try {
@@ -40,6 +46,8 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
         model: { type: "string" },
         effort: { type: "string" },
         workspace: { type: "string" },
+        "no-reflect": { type: "boolean" },
+        "reflect-model": { type: "string" },
         help: { type: "boolean" },
       },
     }));
@@ -51,6 +59,8 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     model: values.model,
     effort: oneOf(values.effort ?? "high", ["low", "medium", "high"], "--effort"),
     workspace: values.workspace,
+    reflect: !(values["no-reflect"] ?? false),
+    reflectModel: values["reflect-model"],
     help: values.help ?? false,
   };
 }

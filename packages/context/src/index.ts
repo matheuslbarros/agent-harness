@@ -11,6 +11,13 @@ export {
 } from "./memory.ts";
 export { memoryPrompt, memoryTools } from "./memory-tools.ts";
 export {
+  applyProposal,
+  describeProposal,
+  type MemoryProposal,
+  type Reflection,
+  reflect,
+} from "./reflect.ts";
+export {
   createLoadSkillTool,
   type LoadedSkills,
   loadSkills,

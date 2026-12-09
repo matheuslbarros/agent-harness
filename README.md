@@ -17,8 +17,8 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 6   | Planning (`write_todos`) | Done: the plan prints in the chat as steps are ticked off             |
 | 7   | Skills                   | Done: SKILL.md folders, `load_skill`, `/skills` and `/<skill-name>`   |
 | 8   | Memory                   | Done: memory files and index, five memory tools, `/memory`            |
-| 9   | Memory reflection        | Next                                                                  |
-| 10  | Subagents                |                                                                       |
+| 9   | Memory reflection        | Done: a review on `/exit` or `/reflect`; you approve each change      |
+| 10  | Subagents                | Next                                                                  |
 | 11  | Context management       |                                                                       |
 | 12  | MCP tools                |                                                                       |
 | 13  | Ship it                  |                                                                       |
@@ -99,6 +99,8 @@ The agent learns about you as you work and brings it back when it's useful. Memo
 Each file covers one subject and has a `description` in its frontmatter. Each folder keeps a `MEMORY.md` index with one line per file, and only that index goes into the system prompt; the agent reads a file with `memory_read` or `memory_search` when its subject matters. It saves with `memory_write` or `memory_edit` when you ask it to remember something, correct it, or state a preference, and each line ends with its source and date. Writes that look like passwords, keys or tokens are refused. The file tools can read the memory folders but not change them.
 
 In the chat, `/memory` shows the index, `/memory forget <path>` deletes a file and `/memory forget <path> <text>` removes the lines containing that text. You can also edit the files by hand.
+
+When you leave with `/exit`, a smaller model (`gpt-6.1-terra`, or `claude-opus-5-5` with Anthropic, both at low effort) reviews the chat for anything worth remembering that the agent didn't save, such as a correction or a stated preference. Each suggestion shows as a diff, and you answer `y` or `n`; nothing is saved without your yes. `/reflect` runs the same review mid-chat, `--no-reflect` turns it off, and `--reflect-model <id>` picks another model. Ctrl+D leaves without a review, since there's no one left to answer.
 
 ## Project layout
 

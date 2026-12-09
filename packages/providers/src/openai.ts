@@ -21,6 +21,8 @@ import type {
 } from "openai/resources/responses/responses";
 
 export const DEFAULT_OPENAI_MODEL = "gpt-6.2-astra";
+/** A smaller model for side jobs such as the end-of-chat memory review. */
+export const DEFAULT_OPENAI_REFLECTION_MODEL = "gpt-6.1-terra";
 
 /** The parts of the SDK's response stream the adapter uses, so tests can replay recorded events. */
 export interface ResponseEventStream extends AsyncIterable<ResponseStreamEvent> {

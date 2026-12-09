@@ -3,7 +3,12 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { ModelProvider } from "@harness/core";
-import { createAnthropicProvider, createOpenAIProvider } from "@harness/providers";
+import {
+  createAnthropicProvider,
+  createOpenAIProvider,
+  DEFAULT_ANTHROPIC_MODEL,
+  DEFAULT_OPENAI_REFLECTION_MODEL,
+} from "@harness/providers";
 import { createApp } from "./app.ts";
 import type { ReadLine } from "./approve.ts";
 import { type CliOptions, parseCliArgs, USAGE, UsageError } from "./args.ts";
@@ -34,8 +39,10 @@ async function main(): Promise<number> {
   }
 
   let provider: ModelProvider;
+  let reflectionProvider: ModelProvider | undefined;
   try {
     provider = createProvider(options);
+    reflectionProvider = options.reflect ? createReflectionProvider(options) : undefined;
   } catch (error) {
     console.error(`Could not start the ${options.provider} provider: ${errorMessage(error)}`);
     return 1;
@@ -60,6 +67,7 @@ async function main(): Promise<number> {
         effort: options.effort,
         readLine,
         write,
+        ...(reflectionProvider === undefined ? {} : { reflectionProvider }),
       });
     } catch (error) {
       console.error(`Could not start: ${errorMessage(error)}`);
@@ -74,7 +82,15 @@ async function main(): Promise<number> {
     for (const notice of app.notices) console.log(notice);
     console.log("Type /help for commands.\n");
 
-    await runRepl(app.session, readLine, write, app.repl);
+    const end = await runRepl(app.session, readLine, write, app.repl);
+    // After Ctrl+D there's no one left to approve suggestions, so the review only runs on /exit.
+    if (end === "exit" && reflectionProvider !== undefined) {
+      try {
+        await app.reflect();
+      } catch (error) {
+        console.error(`The memory review failed: ${errorMessage(error)}`);
+      }
+    }
   } finally {
     rl.close();
   }
@@ -91,6 +107,15 @@ function createProvider(options: CliOptions): ModelProvider {
     return createAnthropicProvider(settings);
   }
   return createOpenAIProvider(settings);
+}
+
+// The review is a short, cheap pass, so it uses a smaller model at low effort.
+function createReflectionProvider(options: CliOptions): ModelProvider | undefined {
+  if (options.provider === "fake") return undefined;
+  if (options.provider === "anthropic") {
+    return createAnthropicProvider({ model: options.reflectModel ?? DEFAULT_ANTHROPIC_MODEL });
+  }
+  return createOpenAIProvider({ model: options.reflectModel ?? DEFAULT_OPENAI_REFLECTION_MODEL });
 }
 
 function errorMessage(error: unknown): string {

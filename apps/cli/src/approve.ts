@@ -30,7 +30,7 @@ export function parseAnswer(line: string): ApprovalAnswer | null {
   return null;
 }
 
-function colorDiff(diff: string): string {
+export function colorDiff(diff: string): string {
   return diff
     .split("\n")
     .map((line) => {

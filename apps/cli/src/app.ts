@@ -1,12 +1,16 @@
 import { join } from "node:path";
+import { styleText } from "node:util";
 import {
+  applyProposal,
   createLoadSkillTool,
+  describeProposal,
   harnessHome,
   loadSkills,
   MemoryStore,
   memoryPrompt,
   memoryTools,
   projectFolder,
+  reflect,
   skillMessage,
   skillsPrompt,
 } from "@harness/context";
@@ -21,7 +25,7 @@ import {
   Workspace,
   writeTools,
 } from "@harness/tools";
-import { createApprover, type ReadLine } from "./approve.ts";
+import { colorDiff, createApprover, type ReadLine } from "./approve.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { createRenderer, renderTodos, type Write } from "./render.ts";
 import type { ReplCommand, ReplOptions } from "./repl.ts";
@@ -36,6 +40,8 @@ export interface AppOptions {
   readonly home?: string;
   /** Today's date as YYYY-MM-DD, for dating what memory learns. Defaults to the clock. */
   readonly today?: string;
+  /** The model that reviews the chat for things to remember. Leave it out to turn reviews off. */
+  readonly reflectionProvider?: ModelProvider;
 }
 
 export interface App {
@@ -45,6 +51,8 @@ export interface App {
   readonly repl: ReplOptions;
   /** Lines to print before the first prompt, such as skills that failed to load. */
   readonly notices: readonly string[];
+  /** Reviews the chat since the last review and asks before saving anything it suggests. */
+  readonly reflect: () => Promise<void>;
 }
 
 /** Puts a session together: workspace, skills, tools and the commands the chat offers. */
@@ -83,17 +91,74 @@ export async function createApp(options: AppOptions): Promise<App> {
   const toolSet = createToolSet(tools, createToolContext(workspace), {
     approve: createApprover(options.readLine, options.write),
   });
+  const today = options.today ?? new Date().toISOString().slice(0, 10);
   const session = new Session({
     provider: options.provider,
     systemPrompt: buildSystemPrompt(workspace.root, [
       skillsPrompt(skills),
-      memoryPrompt(await memory.index(), options.today ?? new Date().toISOString().slice(0, 10)),
+      memoryPrompt(await memory.index(), today),
     ]),
     tools: toolSet.specs,
     executeTools: toolSet.execute,
     effort: options.effort,
   });
   session.events.on(createRenderer(options.write));
+
+  let reviewedUpTo = 0;
+
+  async function reviewMemory(): Promise<void> {
+    const reviewer = options.reflectionProvider;
+    if (reviewer === undefined) {
+      options.write("Memory review is off.\n");
+      return;
+    }
+    const items = session.items.slice(reviewedUpTo);
+    if (!items.some((item) => item.type === "user")) {
+      options.write("Nothing new to review.\n");
+      return;
+    }
+    options.write("\nLooking back over the chat for things worth remembering...\n");
+    const { proposals, dropped } = await reflect({
+      provider: reviewer,
+      items,
+      store: memory,
+      today,
+    });
+    reviewedUpTo = session.items.length;
+    for (const problem of dropped) options.write(`Dropped a suggestion: ${problem}\n`);
+    if (proposals.length === 0) {
+      options.write("Nothing new to remember.\n");
+      return;
+    }
+
+    let saved = 0;
+    for (const proposal of proposals) {
+      const { summary, preview } = await describeProposal(memory, proposal);
+      options.write(`\n${styleText("bold", `? ${summary}`)}\n${colorDiff(preview)}\n`);
+      if (await askYesNo("Save this to memory? (y/n): ")) {
+        try {
+          await applyProposal(memory, proposal);
+          saved++;
+        } catch (error) {
+          options.write(
+            `Couldn't save it: ${error instanceof Error ? error.message : String(error)}\n`,
+          );
+        }
+      }
+    }
+    options.write(`Memory review done: ${saved} of ${proposals.length} saved.\n`);
+  }
+
+  async function askYesNo(question: string): Promise<boolean> {
+    while (true) {
+      const line = await options.readLine(question);
+      if (line === null) return false;
+      const word = line.trim().toLowerCase();
+      if (word === "y" || word === "yes") return true;
+      if (word === "n" || word === "no") return false;
+      options.write("Please answer y or n.\n");
+    }
+  }
 
   const commands: ReplCommand[] = [
     {
@@ -135,12 +200,18 @@ export async function createApp(options: AppOptions): Promise<App> {
         options.write(`Removed ${removed} line${removed === 1 ? "" : "s"} from ${path}.\n`);
       },
     },
+    {
+      name: "reflect",
+      help: "review the chat now for things to remember (also runs on /exit)",
+      run: reviewMemory,
+    },
   ];
 
   return {
     session,
     workspace,
     memory,
+    reflect: reviewMemory,
     notices: problems.map((problem) => `Skipped a skill: ${problem}`),
     repl: {
       commands,

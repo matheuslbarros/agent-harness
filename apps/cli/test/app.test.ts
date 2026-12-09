@@ -159,3 +159,56 @@ describe("memory in the chat", () => {
     expect(await app.memory.list()).toEqual([]);
   });
 });
+
+describe("memory review", () => {
+  it("/reflect shows each suggestion and saves only the approved ones", async () => {
+    const reviewer = new FakeProvider([
+      {
+        calls: [
+          {
+            id: "p1",
+            name: "propose_memory_changes",
+            input: {
+              changes: [
+                {
+                  action: "write",
+                  path: "user/code-style.md",
+                  description: "Code style",
+                  content: "- Double quotes (said 2026-12-09)",
+                  reason: "You asked for double quotes.",
+                },
+                {
+                  action: "write",
+                  path: "project/guess.md",
+                  description: "A guess",
+                  content: "- Maybe uses Jest",
+                  reason: "Seemed likely.",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+    let out = "";
+    const lines = ["use double quotes please", "/reflect", "y", "n", "/reflect"];
+    const readLine = async () => lines.shift() ?? null;
+    const app = await createApp({
+      provider: new FakeProvider([{ text: "Sure." }]),
+      reflectionProvider: reviewer,
+      workspaceFolder: join(base, "ws"),
+      effort: "low",
+      readLine,
+      write: (text) => {
+        out += text;
+      },
+      home: join(base, "home"),
+      today: "2026-12-09",
+    });
+    expect(await runRepl(app.session, readLine, () => {}, app.repl)).toBe("eof");
+    expect(out).toContain("? Remember user/code-style.md: You asked for double quotes.");
+    expect(out).toContain("Memory review done: 1 of 2 saved.");
+    expect(out).toContain("Nothing new to review.");
+    expect((await app.memory.list()).map((entry) => entry.path)).toEqual(["user/code-style.md"]);
+  });
+});
