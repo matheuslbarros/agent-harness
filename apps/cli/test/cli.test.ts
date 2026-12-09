@@ -2,7 +2,7 @@ import { Session } from "@harness/core";
 import { describe, expect, it } from "vitest";
 import { parseCliArgs, UsageError } from "../src/args.ts";
 import { EchoProvider } from "../src/echo-provider.ts";
-import { createRenderer, formatUsage } from "../src/render.ts";
+import { createRenderer, formatUsage, renderTodos } from "../src/render.ts";
 import { runRepl } from "../src/repl.ts";
 
 describe("parseCliArgs", () => {
@@ -129,5 +129,18 @@ describe("runRepl", () => {
     );
 
     expect(out).toBe("\nError: rate limited\n\n\nError: rate limited\n\n");
+  });
+});
+
+describe("renderTodos", () => {
+  it("shows the plan with a mark for each step", () => {
+    expect(
+      renderTodos([
+        { content: "Read", status: "completed" },
+        { content: "Write", status: "in_progress" },
+        { content: "Test", status: "pending" },
+      ]),
+    ).toBe("\nPlan:\n  ✓ Read\n  ▸ Write\n  ○ Test\n");
+    expect(renderTodos([])).toBe("\nPlan cleared.\n");
   });
 });

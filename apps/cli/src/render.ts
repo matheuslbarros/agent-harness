@@ -1,8 +1,10 @@
 import type { HarnessEvent, Usage } from "@harness/core";
+import { formatTodos, type Todo } from "@harness/tools";
 
 export type Write = (text: string) => void;
 
 const NO_USAGE: Usage = { input: 0, output: 0, cached: 0 };
+const MAX_INPUT_CHARS = 160;
 
 /** Turns loop events into terminal output. Usage is summed over every model call in a turn. */
 export function createRenderer(write: Write): (event: HarnessEvent) => void {
@@ -17,7 +19,9 @@ export function createRenderer(write: Write): (event: HarnessEvent) => void {
         turnUsage = addUsage(turnUsage, event.usage);
         break;
       case "tool_call":
-        write(`\n→ ${event.call.name} ${JSON.stringify(event.call.input)}\n`);
+        write(
+          `\n→ ${event.call.name} ${shorten(JSON.stringify(event.call.input) ?? "", MAX_INPUT_CHARS)}\n`,
+        );
         break;
       case "tool_result":
         if (event.result.isError) {
@@ -45,6 +49,19 @@ export function formatUsage(usage: Usage): string {
 
 function addUsage(a: Usage, b: Usage): Usage {
   return { input: a.input + b.input, output: a.output + b.output, cached: a.cached + b.cached };
+}
+
+/** Prints the plan each time the agent changes it. */
+export function renderTodos(todos: readonly Todo[]): string {
+  if (todos.length === 0) return "\nPlan cleared.\n";
+  return `\nPlan:\n${formatTodos(todos)
+    .split("\n")
+    .map((line) => `  ${line}`)
+    .join("\n")}\n`;
+}
+
+function shorten(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max)}…`;
 }
 
 function firstLine(text: string): string {

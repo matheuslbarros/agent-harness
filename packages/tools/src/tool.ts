@@ -50,6 +50,8 @@ const KEYWORDS_LEFT_TO_ZOD = new Set([
   "maxLength",
   "pattern",
   "format",
+  "minItems",
+  "maxItems",
 ]);
 
 /** Turns a tool into the neutral spec that providers send to the model. */

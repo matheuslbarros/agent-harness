@@ -11,6 +11,14 @@ export {
   type ToolSetOptions,
 } from "./runner.ts";
 export {
+  createWriteTodosTool,
+  formatTodos,
+  type Todo,
+  TodoList,
+  type TodoListener,
+  type TodoStatus,
+} from "./todos.ts";
+export {
   type ChangePreview,
   createToolContext,
   defineTool,

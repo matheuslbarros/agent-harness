@@ -4,11 +4,19 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type ModelProvider, Session } from "@harness/core";
 import { createAnthropicProvider, createOpenAIProvider } from "@harness/providers";
-import { createToolContext, createToolSet, readTools, Workspace, writeTools } from "@harness/tools";
+import {
+  createToolContext,
+  createToolSet,
+  createWriteTodosTool,
+  readTools,
+  TodoList,
+  Workspace,
+  writeTools,
+} from "@harness/tools";
 import { createApprover, type ReadLine } from "./approve.ts";
 import { type CliOptions, parseCliArgs, USAGE, UsageError } from "./args.ts";
 import { EchoProvider } from "./echo-provider.ts";
-import { createRenderer } from "./render.ts";
+import { createRenderer, renderTodos } from "./render.ts";
 import { runRepl } from "./repl.ts";
 
 function buildSystemPrompt(workspace: Workspace): string {
@@ -18,6 +26,8 @@ Your workspace is the folder ${workspace.root}. Paths are relative to it.
 - Change files with edit_file (small, exact replacements) or write_file (new files or full rewrites).
   Read a file before you change it. The user approves every change, and may say no; if they do,
   don't try the same change again, ask what they'd like instead.
+- For a task with three or more steps, plan it with write_todos first, then keep the list
+  current: one step in_progress at a time, marked completed as soon as it's done.
 - You can't run commands. Say when you're unsure.`;
 }
 
@@ -69,7 +79,10 @@ async function main(): Promise<number> {
     return next.done ? null : next.value;
   };
 
-  const tools = createToolSet([...readTools(), ...writeTools()], createToolContext(workspace), {
+  const todos = new TodoList();
+  todos.onChange((list) => write(renderTodos(list)));
+  const toolList = [...readTools(), ...writeTools(), createWriteTodosTool(todos)];
+  const tools = createToolSet(toolList, createToolContext(workspace), {
     approve: createApprover(readLine, write),
   });
   const session = new Session({
