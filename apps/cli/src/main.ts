@@ -13,6 +13,7 @@ import { createApp, newSessionId } from "./app.ts";
 import type { ReadLine } from "./approve.ts";
 import { type CliOptions, parseCliArgs, USAGE, UsageError } from "./args.ts";
 import { EchoProvider } from "./echo-provider.ts";
+import { runHeadless } from "./headless.ts";
 import { runRepl } from "./repl.ts";
 
 async function main(): Promise<number> {
@@ -48,6 +49,21 @@ async function main(): Promise<number> {
     console.error(`Could not start the ${options.provider} provider: ${errorMessage(error)}`);
     return 1;
   }
+  const workspaceFolder = options.workspace ?? process.cwd();
+  const providerForModel = (model: string) => createProvider({ ...options, model }, sessionId);
+  if (options.prompt !== undefined) {
+    return runHeadless({
+      provider,
+      workspaceFolder,
+      effort: options.effort,
+      prompt: options.prompt,
+      sessionId,
+      providerForModel,
+      out: (text) => process.stdout.write(text),
+      err: (text) => process.stderr.write(text),
+    });
+  }
+
   const write = (text: string) => process.stdout.write(text);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   // The iterator buffers lines, so piped input isn't lost while a turn is running.
@@ -64,12 +80,12 @@ async function main(): Promise<number> {
     try {
       app = await createApp({
         provider,
-        workspaceFolder: options.workspace ?? process.cwd(),
+        workspaceFolder,
         effort: options.effort,
         readLine,
         write,
         ...(reflectionProvider === undefined ? {} : { reflectionProvider }),
-        providerForModel: (model) => createProvider({ ...options, model }, sessionId),
+        providerForModel,
         sessionId,
       });
     } catch (error) {

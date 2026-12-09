@@ -15,7 +15,7 @@ import {
   skillMessage,
   skillsPrompt,
 } from "@harness/context";
-import { type Effort, type ModelProvider, Session } from "@harness/core";
+import { type Effort, type Item, type ModelProvider, Session } from "@harness/core";
 import {
   connectMcpServer,
   loadMcpConfig,
@@ -38,6 +38,7 @@ import { colorDiff, createApprover, type ReadLine } from "./approve.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { createRenderer, renderSubagentEvent, renderTodos, type Write } from "./render.ts";
 import type { ReplCommand, ReplOptions } from "./repl.ts";
+import { createSessionLog } from "./session-log.ts";
 
 export interface AppOptions {
   readonly provider: ModelProvider;
@@ -53,6 +54,15 @@ export interface AppOptions {
   readonly reflectionProvider?: ModelProvider;
   /** Names this session's folder under .harness/sessions. Defaults to the time and a random tag. */
   readonly sessionId?: string;
+  /**
+   * False for headless runs: nothing can be approved, so every change and MCP call is refused,
+   * and a project's MCP servers aren't started. Default true.
+   */
+  readonly interactive?: boolean;
+  /** Where streamed answer text goes, if not to `write` (headless mode keeps it on stdout). */
+  readonly writeText?: Write;
+  /** Keep a JSONL log of the session in its folder. Default true. */
+  readonly log?: boolean;
   /** Start the MCP servers in the config files. Default true. */
   readonly mcp?: boolean;
   /** Makes a provider for a subagent that names its own model. Defaults to the main provider. */
@@ -122,7 +132,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   for (const connection of connections) tools.push(...connection.tools);
 
   // One approver for the main agent and every subagent, so prompts never overlap.
-  const approve = createApprover(options.readLine, options.write);
+  const approve =
+    options.interactive === false ? undefined : createApprover(options.readLine, options.write);
   let mainSession: Session | undefined;
   tools.push(
     createTaskTool({
@@ -131,7 +142,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         systemPrompt: `${agent.systemPrompt}\n\nYour workspace is the folder ${workspace.root}. Paths are relative to it.`,
       })),
       tools: [...tools],
-      approve,
+      ...(approve === undefined ? {} : { approve }),
       saveOutput,
       providerFor: (agent) =>
         agent.model === undefined || options.providerForModel === undefined
@@ -144,7 +155,20 @@ export async function createApp(options: AppOptions): Promise<App> {
     }),
   );
 
-  const toolSet = createToolSet(tools, createToolContext(workspace), { approve, saveOutput });
+  const toolSet = createToolSet(tools, createToolContext(workspace), {
+    ...(approve === undefined ? {} : { approve }),
+    saveOutput,
+  });
+  const log =
+    options.log === false
+      ? undefined
+      : createSessionLog(sessionFolder, {
+          id: sessionId,
+          provider: options.provider.name,
+          model: "model" in options.provider ? String(options.provider.model) : null,
+          effort: options.effort,
+          workspace: workspace.root,
+        });
   const today = options.today ?? new Date().toISOString().slice(0, 10);
   const session = new Session({
     provider: options.provider,
@@ -155,8 +179,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     tools: toolSet.specs,
     executeTools: toolSet.execute,
     effort: options.effort,
+    ...(log === undefined ? {} : { onItem: (item: Item) => log.item(item) }),
   });
-  session.events.on(createRenderer(options.write));
+  session.events.on(createRenderer(options.write, options.writeText));
+  if (log !== undefined) session.events.on((event) => log.event(event));
   mainSession = session;
 
   let reviewedUpTo = 0;

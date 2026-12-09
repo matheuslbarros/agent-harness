@@ -21,7 +21,7 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 10  | Subagents                | Done: a `task` tool, built-in and markdown agents, parallel runs      |
 | 11  | Context management       | Done: long outputs saved to files, server-side compaction, caching    |
 | 12  | MCP tools                | Done: stdio servers from config files, each call approved             |
-| 13  | Ship it                  | Next                                                                  |
+| 13  | Ship it                  | Done: session log, headless `-p` mode and live smoke tasks            |
 
 ## How it fits together
 
@@ -71,11 +71,22 @@ npm start -- --model <model-id>    # another OpenAI model
 npm start -- --provider anthropic  # claude-opus-5-5
 npm start -- --provider fake       # echoes you back, no API key or calls
 npm start -- --workspace ../other  # let the agent read another folder
+npm start -- -p "Summarize README.md"  # one request, no chat
 ```
 
 For Anthropic, sign in with `ant auth login` or set `ANTHROPIC_API_KEY` in `.env`.
 
 In the chat, `/help` lists commands and `/exit` (or Ctrl+D) leaves. The agent works in the workspace, which is the folder you start it from unless you pass `--workspace`. Before any change it shows a diff and asks: `y` allows it, `n` refuses it, and `a` allows that tool for the rest of the session. It can't run commands.
+
+## Headless mode and session logs
+
+`-p` (or `--prompt`) runs one request with no chat. The answer goes to stdout and everything else (tool calls, subagent progress, token counts) to stderr, so you can pipe the answer on. The exit code is 0 when the agent finished and 1 otherwise. With no one to approve, the agent can read but not change anything, project MCP servers don't start, and there's no memory review.
+
+Every session, chat or headless, writes `<workspace>/.harness/sessions/<session-id>/session.jsonl`: one JSON object per line for the session's settings, each user message, assistant message and tool call, tool results, token usage, compactions and the end of each turn. It's the first place to look when a run goes wrong. The folder has its own `.gitignore`.
+
+## Trying it live
+
+Everything above was built and tested offline with fake providers. [SMOKE.md](SMOKE.md) has five short tasks to run against OpenAI and Anthropic: reading, an approved edit, a skill, memory across sessions, and subagents in headless mode.
 
 ## Skills
 
@@ -169,7 +180,7 @@ packages/
     test/     tests against a small hand-written MCP server
 apps/
   cli/
-    src/      arguments, REPL, event rendering, echo provider
+    src/      arguments, REPL, event rendering, headless mode, the session log, echo provider
     test/     CLI tests
 ```
 

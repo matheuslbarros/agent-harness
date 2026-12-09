@@ -8,13 +8,16 @@ const NO_USAGE: Usage = { input: 0, output: 0, cached: 0 };
 const MAX_INPUT_CHARS = 160;
 
 /** Turns loop events into terminal output. Usage is summed over every model call in a turn. */
-export function createRenderer(write: Write): (event: HarnessEvent) => void {
+export function createRenderer(
+  write: Write,
+  writeText: Write = write,
+): (event: HarnessEvent) => void {
   let turnUsage = NO_USAGE;
 
   return function render(event: HarnessEvent): void {
     switch (event.type) {
       case "text":
-        write(event.delta);
+        writeText(event.delta);
         break;
       case "usage":
         turnUsage = addUsage(turnUsage, event.usage);

@@ -10,6 +10,8 @@ export interface CliOptions {
   readonly workspace: string | undefined;
   readonly reflect: boolean;
   readonly reflectModel: string | undefined;
+  /** Headless mode: run this one request, print the answer and exit. */
+  readonly prompt: string | undefined;
   readonly help: boolean;
 }
 
@@ -20,6 +22,8 @@ Options:
   --model <id>        model id; defaults are gpt-6.2-astra and claude-opus-5-5
   --effort <level>    low, medium or high (default high)
   --workspace <dir>   the folder the agent may read (default: the current folder)
+  -p, --prompt <text> run one request with no chat and print the answer; the agent can read but
+                      not change anything, since there's no one to approve
   --no-reflect        skip the memory review when you leave with /exit
   --reflect-model <id>  model for that review; defaults are gpt-6.1-terra and claude-opus-5-5
   --help              show this message
@@ -36,6 +40,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     workspace?: string;
     "no-reflect"?: boolean;
     "reflect-model"?: string;
+    prompt?: string;
     help?: boolean;
   };
   try {
@@ -48,11 +53,15 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
         workspace: { type: "string" },
         "no-reflect": { type: "boolean" },
         "reflect-model": { type: "string" },
+        prompt: { type: "string", short: "p" },
         help: { type: "boolean" },
       },
     }));
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  if (values.prompt !== undefined && values.prompt.trim() === "") {
+    throw new UsageError("--prompt needs a request.");
   }
   return {
     provider: oneOf(values.provider ?? "openai", ["openai", "anthropic", "fake"], "--provider"),
@@ -61,6 +70,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     workspace: values.workspace,
     reflect: !(values["no-reflect"] ?? false),
     reflectModel: values["reflect-model"],
+    prompt: values.prompt,
     help: values.help ?? false,
   };
 }
