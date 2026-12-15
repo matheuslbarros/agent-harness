@@ -118,6 +118,16 @@ Ask: `Make me a skill called shout that answers in capital letters. Put it in my
 
 Expect: a `write_file` call to `~/.harness/skills/shout/SKILL.md` with a diff and `y/n/a`. Answer `y`. `/skills` won't show it yet; restart the chat and it's there, and `/shout hello` answers in capitals. Delete `~/.harness/skills/shout` when you're done.
 
+## 9. State and compaction
+
+In a chat that has done a few things (task 6 is a good one), type `/state`.
+
+Expect: one line each for the session, the model, the context size of the last request, the token totals, your message count, the plan, skills, memory, what you allowed with `a` (for example `run_command: ls`), helpers, MCP servers and the log path. `/state forget` says how many it took back, and the next `ls` asks again.
+
+Then type `/compact the README`, and after it ask `What were we doing before, and what's next?`
+
+Expect: `Summarizing the session...`, then a `Compacted:` line with the new session id. `/state` now shows `compacted from <old id>`, a context of `no model calls yet` and a note that the summary goes in with your next message. The answer to your question should recall the earlier work and name the README as the focus. In `.harness/sessions/`, the old session's log ends with a `compacted_to` line and the new one starts with `"from"`.
+
 ## If something fails
 
 Note which task, which provider and the error, and check the newest `session.jsonl`: it has every request item and tool result from the run. Errors that mention a schema, `strict`, a model id or a beta header are the likeliest live surprises, since those are the parts the offline tests can't prove.

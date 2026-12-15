@@ -27,6 +27,7 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 12  | MCP tools                | Done: stdio servers from config files, each call approved             |
 | 13  | Ship it                  | Done: session log, headless `-p` mode and live smoke tasks            |
 | 14  | Commands and the web     | Done: `run_command`, `web_search` (Tavily), `web_fetch`, offline only |
+| 15  | `/state` and `/compact`  | Done: see what a session holds; restart it from a summary, offline only |
 
 ## How it fits together
 
@@ -76,7 +77,7 @@ npm start -- -p "Summarize README.md"  # one request, no chat
 
 For Anthropic, sign in with `ant auth login` or set `ANTHROPIC_API_KEY` in `.env`.
 
-In the chat, `/help` lists commands, `/tools` lists the agent's tools and which of them ask first, and `/exit` (or `exit`, `quit`, Ctrl+D) leaves. The agent works in the workspace, which is the folder you start it from unless you pass `--workspace`. Before any change it shows a diff and asks: `y` allows it, `n` refuses it, and `a` allows it for the rest of the session. What `a` covers depends on the tool: a file tool, that tool; a command, that exact command; `web_fetch`, that website.
+In the chat, `/help` lists commands, `/tools` lists the agent's tools and which of them ask first, `/state` shows what the session holds (see Context management), and `/exit` (or `exit`, `quit`, Ctrl+D) leaves. The agent works in the workspace, which is the folder you start it from unless you pass `--workspace`. Before any change it shows a diff and asks: `y` allows it, `n` refuses it, and `a` allows it for the rest of the session. What `a` covers depends on the tool: a file tool, that tool; a command, that exact command; `web_fetch`, that website.
 
 `npm run demo` regenerates the animation at the top of this page.
 
@@ -160,11 +161,14 @@ The agent can write these files too, with your approval; a new agent loads in th
 
 ## Context management
 
-Three things keep long sessions inside the model's context window:
+Four things keep long sessions inside the model's context window:
 
 - **Long tool outputs go to a file.** An output over 30,000 characters is saved under `<workspace>/.harness/sessions/<session-id>/tool-results/`, and the model gets the first part plus the file's path, so it can read the rest in pieces with `read_file` or `grep`. That folder has its own `.gitignore`, and the file tools can read it but not change it.
 - **Server-side compaction.** Past 150,000 input tokens, the provider summarizes earlier context itself: OpenAI with `context_management: [{type: "compaction"}]`, Anthropic with the `compact_20260112` edit. The summary comes back as an item the harness keeps and sends back, and the chat prints a line when it happens. For OpenAI, input before the latest compaction item is left out of later requests.
+- **Manual compaction with `/compact [focus]`.** The session's own model writes a short summary of the chat so far (with the same system prompt and tools, so the cached prefix is reused), and a new session starts with a fresh history. The summary, a pointer to the old session's log and your focus go in front of your next message, so the agent starts on the new task with what it needs. Each session keeps its own log: the old one ends with a `compacted_to` line, and the new one's first line has `from`. Use it when you change task, or when a long chat starts to wander.
 - **Prompt caching.** Anthropic requests use automatic caching, and OpenAI requests carry a `prompt_cache_key` per session. The token line after each turn shows how much input was cached.
+
+`/state` shows where a session stands: its id and age, the model and effort, how big the last request was (the context the model sees now) and how much of it was cached, the session's token totals, the plan, the skills loaded, the memory files read, what you allowed with `a`, the helpers and the MCP servers, and the path of its log. `/state forget` takes back every `a` answer, so those calls ask again.
 
 ## MCP servers
 

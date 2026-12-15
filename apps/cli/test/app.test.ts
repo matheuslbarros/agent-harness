@@ -372,3 +372,90 @@ describe("MCP servers", () => {
     expect(app.notices).toContain("Didn't start the other MCP server.");
   });
 });
+
+describe("/state", () => {
+  it("shows the session, the plan, the context size and what was allowed always", async () => {
+    await writeFile(join(base, "home/config.json"), JSON.stringify({ allowedCommands: [] }));
+    const provider = new FakeProvider([
+      {
+        calls: [
+          { id: "a", name: "run_command", input: { command: "echo hi", timeout_seconds: null } },
+        ],
+      },
+      { text: "done" },
+    ]);
+    const { app, out } = await start(provider, ["go", "a", "/state", "/state forget", "/state"]);
+    const text = out();
+    expect(text).toContain(`Session    ${app.sessionId}, started just now`);
+    expect(text).toContain("Model      fake, effort low");
+    expect(text).toMatch(/Context {4}\d+ tokens in the last request \(0 cached\)/);
+    expect(text).toContain("Messages   1 from you");
+    expect(text).toContain("Plan       none");
+    expect(text).toContain("Always     run_command: echo hi");
+    expect(text).toContain("Took back 1; those calls ask again.");
+    expect(text).toContain("Always     nothing allowed yet");
+    expect(text).toContain(`Log        ${join(app.sessionFolder, "session.jsonl")}`);
+  });
+
+  it("says when nothing was allowed and refuses other arguments", async () => {
+    const { out } = await start(new FakeProvider([]), ["/state forget", "/state everything"]);
+    expect(out()).toContain("Nothing was allowed with always.");
+    expect(out()).toContain("Usage: /state [forget]");
+  });
+});
+
+describe("/compact", () => {
+  it("starts a new session from a summary and sends the summary with the next message", async () => {
+    const provider = new FakeProvider([
+      { text: "Sure, the build is green." },
+      { text: "The user asked about the build; it is green. Next: write the release notes." },
+      { text: "Here are the notes." },
+    ]);
+    const { app, out } = await start(provider, [
+      "how is the build?",
+      "/compact the release notes",
+      "/state",
+      "go on",
+    ]);
+    const text = out();
+    const oldId = /Compacted:.*New session (\S+);/.exec(text);
+    expect(oldId).not.toBeNull();
+    expect(text).toContain("Summarizing the session...");
+    expect(text).toContain("a 14-word summary");
+    expect(text).toContain("compacted from");
+    expect(text).toContain("(The summary from /compact goes in with your next message.)");
+
+    // The summary request replays the old history with the same system prompt and tools.
+    const summaryRequest = provider.requests[1];
+    expect(summaryRequest?.system).toBe(provider.requests[0]?.system);
+    expect(summaryRequest?.history.at(-1)).toMatchObject({ type: "user" });
+    const asked = summaryRequest?.history.at(-1);
+    expect(asked?.type === "user" && asked.text).toContain("The next task is: the release notes");
+
+    // The new session starts empty and gets the summary with the next message.
+    const next = provider.requests[2];
+    expect(next?.history).toHaveLength(1);
+    const first = next?.history[0];
+    expect(first?.type === "user" && first.text).toContain("which was compacted");
+    expect(first?.type === "user" && first.text).toContain("Next: write the release notes.");
+    expect(first?.type === "user" && first.text).toContain("Focus from now on: the release notes");
+    expect(first?.type === "user" && first.text).toMatch(/go on$/);
+    expect(app.session.items).toHaveLength(2);
+
+    // Each session keeps its own log, and they point at each other.
+    const sessions = join(app.workspace.root, ".harness/sessions");
+    const newLog = (await readFile(join(app.sessionFolder, "session.jsonl"), "utf8")).split("\n");
+    const meta = JSON.parse(newLog[0] ?? "{}");
+    expect(meta.from).toBeTypeOf("string");
+    const oldLog = await readFile(join(sessions, meta.from, "session.jsonl"), "utf8");
+    expect(oldLog).toContain(`"type":"compacted_to","session":"${app.sessionId}"`);
+    expect(app.sessionFolder).toBe(join(sessions, app.sessionId));
+  });
+
+  it("does nothing before the first message", async () => {
+    const provider = new FakeProvider([]);
+    const { out } = await start(provider, ["/compact"]);
+    expect(out()).toContain("Nothing to compact yet.");
+    expect(provider.requests).toHaveLength(0);
+  });
+});

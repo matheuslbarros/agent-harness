@@ -27,6 +27,15 @@ export interface ToolSetOptions {
 export interface ToolSet {
   readonly specs: readonly ToolSpec[];
   readonly execute: ToolExecutor;
+  /** What the user allowed with "always" so far: a tool, or one scope of it (a command, a site). */
+  readonly allowed: () => readonly AllowedScope[];
+  /** Takes back every "always", so those calls ask again. Returns how many there were. */
+  readonly forgetAllowed: () => number;
+}
+
+export interface AllowedScope {
+  readonly tool: string;
+  readonly scope: string;
 }
 
 const DEFAULT_MAX_OUTPUT_CHARS = 30_000;
@@ -42,11 +51,12 @@ export function createToolSet(
     if (byName.has(tool.name)) throw new DuplicateToolError(tool.name);
     byName.set(tool.name, tool);
   }
+  const always = new Map<string, AllowedScope>();
   const run: RunSettings = {
     byName,
     context,
     maxChars: options.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS,
-    gate: createGate(options.approve),
+    gate: createGate(options.approve, always),
     saveOutput: options.saveOutput,
   };
 
@@ -54,7 +64,16 @@ export function createToolSet(
     return Promise.all(calls.map((call) => runCall(run, call)));
   }
 
-  return { specs: tools.map(toToolSpec), execute };
+  return {
+    specs: tools.map(toToolSpec),
+    execute,
+    allowed: () => [...always.values()],
+    forgetAllowed() {
+      const count = always.size;
+      always.clear();
+      return count;
+    },
+  };
 }
 
 interface RunSettings {
@@ -76,8 +95,7 @@ type Gate = (
  * per scope (the tool, unless the tool names a narrower one). Returns null when the call
  * may go ahead, or why it may not.
  */
-function createGate(approve: Approver | undefined): Gate {
-  const always = new Set<string>();
+function createGate(approve: Approver | undefined, always: Map<string, AllowedScope>): Gate {
   let queue: Promise<unknown> = Promise.resolve();
 
   return async function gate(tool, scope, request) {
@@ -90,7 +108,7 @@ function createGate(approve: Approver | undefined): Gate {
     const turn = queue.then(async () => {
       if (always.has(key)) return null;
       const answer = await approve({ tool: tool.name, ...(await request()) });
-      if (answer === "always") always.add(key);
+      if (answer === "always") always.set(key, { tool: tool.name, scope });
       return answer === "no" ? "The user declined this." : null;
     });
     queue = turn.catch(() => undefined);

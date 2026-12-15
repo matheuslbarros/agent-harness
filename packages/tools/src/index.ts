@@ -5,6 +5,7 @@ export { FileTracker } from "./file-tracker.ts";
 export { createOutputSaver } from "./output-store.ts";
 export { globTool, grepTool, lsTool, readFileTool, readTools } from "./read-tools.ts";
 export {
+  type AllowedScope,
   type ApprovalAnswer,
   type ApprovalRequest,
   type Approver,

@@ -13,6 +13,10 @@ export interface ReplOptions {
   readonly commands?: readonly ReplCommand[];
   /** Turns an unknown /name into a message for the model (a skill), or returns null. */
   readonly expand?: (name: string, args: string) => Promise<string | null>;
+  /** The session to send messages to, when a command can swap it (such as /compact). */
+  readonly currentSession?: () => Session;
+  /** Last change to a message before it goes to the model. */
+  readonly prepare?: (message: string) => string;
 }
 
 export function commandsHelp(commands: readonly ReplCommand[]): string {
@@ -71,7 +75,8 @@ export async function runRepl(
     }
 
     try {
-      await runTurn(session, message);
+      const current = options.currentSession?.() ?? session;
+      await runTurn(current, options.prepare?.(message) ?? message);
     } catch (error) {
       write(`\nError: ${errorText(error)}\n\n`);
     }

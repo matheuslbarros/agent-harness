@@ -6,6 +6,8 @@ export interface SessionLog {
   readonly file: string;
   item(item: Item): void;
   event(event: HarnessEvent): void;
+  /** Adds a line of the harness's own, such as where a compacted session continues. */
+  mark(record: Record<string, unknown> & { readonly type: string }): void;
 }
 
 /**
@@ -41,6 +43,9 @@ export function createSessionLog(folder: string, meta: Record<string, unknown>):
       } else {
         line({ ...item });
       }
+    },
+    mark(record) {
+      line(record);
     },
     event(event) {
       if (event.type === "usage") line({ type: "usage", ...event.usage });

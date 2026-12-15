@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { styleText } from "node:util";
 import {
   applyProposal,
@@ -15,7 +15,15 @@ import {
   skillMessage,
   skillsPrompt,
 } from "@harness/context";
-import { type Effort, type Item, type ModelProvider, Session } from "@harness/core";
+import {
+  type Effort,
+  type HarnessEvent,
+  type Item,
+  type ModelProvider,
+  Session,
+  type ToolCall,
+  type Usage,
+} from "@harness/core";
 import {
   connectMcpServer,
   loadMcpConfig,
@@ -31,6 +39,7 @@ import {
   createWebFetchTool,
   createWebSearchTool,
   createWriteTodosTool,
+  formatTodos,
   readTools,
   TodoList,
   type Tool,
@@ -38,10 +47,11 @@ import {
   writeTools,
 } from "@harness/tools";
 import { colorDiff, createApprover, type ReadLine } from "./approve.ts";
+import { compactionIntro, summarizeSession } from "./compact.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { createRenderer, renderSubagentEvent, renderTodos, type Write } from "./render.ts";
 import type { ReplCommand, ReplOptions } from "./repl.ts";
-import { createSessionLog } from "./session-log.ts";
+import { createSessionLog, type SessionLog } from "./session-log.ts";
 import { loadUserSettings } from "./settings.ts";
 
 export interface AppOptions {
@@ -76,11 +86,12 @@ export interface AppOptions {
 }
 
 export interface App {
+  /** The current session. /compact replaces it with a fresh one. */
   readonly session: Session;
   readonly workspace: Workspace;
   readonly memory: MemoryStore;
   readonly sessionId: string;
-  /** Where this session's files go: long tool outputs, and later the session log. */
+  /** Where the current session's files go: its log and long tool outputs. */
   readonly sessionFolder: string;
   readonly repl: ReplOptions;
   /** Lines to print before the first prompt, such as skills that failed to load. */
@@ -116,9 +127,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     readOnlyFolders: [memory.folders.user, memory.folders.project, join(project, "sessions")],
     extraFolders: [join(home, "skills"), join(home, "agents")],
   });
-  const sessionId = options.sessionId ?? newSessionId();
-  const sessionFolder = join(workspace.root, ".harness", "sessions", sessionId);
-  const saveOutput = createOutputSaver(workspace, sessionFolder);
+  const sessionsFolder = join(workspace.root, ".harness", "sessions");
+  // Long outputs go to the folder of whichever session is current when they're saved.
+  const saveOutput: (call: ToolCall, output: string) => Promise<string> = (call, output) =>
+    createOutputSaver(workspace, current.folder)(call, output);
 
   const notices: string[] = [];
   const { settings, problem } = await loadUserSettings(join(home, "config.json"));
@@ -148,7 +160,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   // One approver for the main agent and every subagent, so prompts never overlap.
   const approve =
     options.interactive === false ? undefined : createApprover(options.readLine, options.write);
-  let mainSession: Session | undefined;
+  // Helpers' token use is shown in the main chat but isn't the main context's size.
+  let forwardingHelperUsage = false;
   tools.push(
     createTaskTool({
       agents: loadedAgents.agents.map((agent) => ({
@@ -163,8 +176,11 @@ export async function createApp(options: AppOptions): Promise<App> {
           ? options.provider
           : options.providerForModel(agent.model),
       onEvent: (label, event) => {
-        if (event.type === "usage") mainSession?.emit(event);
-        else options.write(renderSubagentEvent(label, event));
+        if (event.type === "usage") {
+          forwardingHelperUsage = true;
+          current.session.emit(event);
+          forwardingHelperUsage = false;
+        } else options.write(renderSubagentEvent(label, event));
       },
     }),
   );
@@ -173,31 +189,58 @@ export async function createApp(options: AppOptions): Promise<App> {
     ...(approve === undefined ? {} : { approve }),
     saveOutput,
   });
-  const log =
-    options.log === false
-      ? undefined
-      : createSessionLog(sessionFolder, {
-          id: sessionId,
-          provider: options.provider.name,
-          model: "model" in options.provider ? String(options.provider.model) : null,
-          effort: options.effort,
-          workspace: workspace.root,
-        });
   const today = options.today ?? new Date().toISOString().slice(0, 10);
-  const session = new Session({
-    provider: options.provider,
-    systemPrompt: buildSystemPrompt(workspace.root, home, [
-      skillsPrompt(skills),
-      memoryPrompt(await memory.index(), today),
-    ]),
-    tools: toolSet.specs,
-    executeTools: toolSet.execute,
-    effort: options.effort,
-    ...(log === undefined ? {} : { onItem: (item: Item) => log.item(item) }),
-  });
-  session.events.on(createRenderer(options.write, options.writeText));
-  if (log !== undefined) session.events.on((event) => log.event(event));
-  mainSession = session;
+  // Built once: a compacted session keeps the same prompt and tools, so the cache still fits.
+  const systemPrompt = buildSystemPrompt(workspace.root, home, [
+    skillsPrompt(skills),
+    memoryPrompt(await memory.index(), today),
+  ]);
+
+  function startSession(id: string, from: string | null): CurrentSession {
+    const folder = join(sessionsFolder, id);
+    const log =
+      options.log === false
+        ? undefined
+        : createSessionLog(folder, {
+            id,
+            provider: options.provider.name,
+            model: modelName(options.provider),
+            effort: options.effort,
+            workspace: workspace.root,
+            ...(from === null ? {} : { from }),
+          });
+    const session = new Session({
+      provider: options.provider,
+      systemPrompt,
+      tools: toolSet.specs,
+      executeTools: toolSet.execute,
+      effort: options.effort,
+      ...(log === undefined ? {} : { onItem: (item: Item) => log.item(item) }),
+    });
+    const state: CurrentSession = {
+      id,
+      folder,
+      session,
+      log,
+      from,
+      startedAt: Date.now(),
+      context: null,
+      total: { input: 0, output: 0, cached: 0 },
+      compactions: 0,
+      skills: new Set(),
+      memoryRead: new Set(),
+    };
+    session.events.on(createRenderer(options.write, options.writeText));
+    if (log !== undefined) session.events.on((event) => log.event(event));
+    session.events.on((event) => track(state, event, forwardingHelperUsage));
+    return state;
+  }
+
+  let current = startSession(options.sessionId ?? newSessionId(), null);
+  // The summary waits here until the next message, which carries it into the new session.
+  let pendingIntro: string | null = null;
+  // Chat from before a /compact that the memory review hasn't seen yet.
+  let carried: Item[] = [];
 
   let reviewedUpTo = 0;
 
@@ -207,7 +250,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       options.write("Memory review is off.\n");
       return;
     }
-    const items = session.items.slice(reviewedUpTo);
+    const items = [...carried, ...current.session.items.slice(reviewedUpTo)];
     if (!items.some((item) => item.type === "user")) {
       options.write("Nothing new to review.\n");
       return;
@@ -219,7 +262,8 @@ export async function createApp(options: AppOptions): Promise<App> {
       store: memory,
       today,
     });
-    reviewedUpTo = session.items.length;
+    carried = [];
+    reviewedUpTo = current.session.items.length;
     for (const problem of dropped) options.write(`Dropped a suggestion: ${problem}\n`);
     if (proposals.length === 0) {
       options.write("Nothing new to remember.\n");
@@ -347,6 +391,75 @@ export async function createApp(options: AppOptions): Promise<App> {
       },
     },
     {
+      name: "state",
+      usage: "/state [forget]",
+      help: 'show what this session holds; /state forget takes back every "always"',
+      run(args) {
+        if (args.trim() === "forget") {
+          const count = toolSet.forgetAllowed();
+          options.write(
+            count === 0
+              ? "Nothing was allowed with always.\n"
+              : `Took back ${count}; those calls ask again.\n`,
+          );
+          return;
+        }
+        if (args.trim() !== "") throw new Error("Usage: /state [forget]");
+        options.write(
+          formatState({
+            current,
+            provider: options.provider,
+            effort: options.effort,
+            workspace: workspace.root,
+            todos: todos.todos.length === 0 ? [] : formatTodos(todos.todos).split("\n"),
+            allowed: toolSet
+              .allowed()
+              .map(({ tool, scope }) => (scope === tool ? tool : `${tool}: ${scope}`)),
+            helpers: loadedAgents.agents.map((agent) => agent.name),
+            mcp: connections.map(
+              (connection) => `${connection.server} (${connection.tools.length} tools)`,
+            ),
+            pendingIntro: pendingIntro !== null,
+            now: Date.now(),
+          }),
+        );
+      },
+    },
+    {
+      name: "compact",
+      usage: "/compact [focus]",
+      help: "start a fresh history from a summary of this one, focused on what comes next",
+      async run(args) {
+        const old = current;
+        if (!old.session.items.some((item) => item.type === "user")) {
+          options.write("Nothing to compact yet.\n");
+          return;
+        }
+        const focus = args.trim();
+        options.write("Summarizing the session...\n");
+        const summary = await summarizeSession(old.session, focus);
+        const next = startSession(newSessionId(), old.id);
+        old.log?.mark({ type: "compacted_to", session: next.id, focus });
+        carried = [...carried, ...old.session.items.slice(reviewedUpTo)];
+        reviewedUpTo = 0;
+        current = next;
+        pendingIntro = compactionIntro({
+          sessionId: old.id,
+          log: relative(workspace.root, join(old.folder, "session.jsonl")),
+          summary: summary.text,
+          focus,
+        });
+        const before =
+          old.context === null
+            ? ""
+            : ` ${old.context.input.toLocaleString("en-US")} ${old.context.input === 1 ? "token" : "tokens"} of context became`;
+        const words = summary.text.split(/\s+/).filter(Boolean).length;
+        options.write(
+          `Compacted:${before || " the history became"} a ${words}-word summary (${summary.usage.output} tokens to write). New session ${next.id}; the summary goes in with your next message.\n`,
+        );
+      },
+    },
+    {
       name: "reflect",
       help: "review the chat now for things to remember (also runs on /exit)",
       run: reviewMemory,
@@ -354,11 +467,17 @@ export async function createApp(options: AppOptions): Promise<App> {
   ];
 
   return {
-    session,
+    get session() {
+      return current.session;
+    },
     workspace,
     memory,
-    sessionId,
-    sessionFolder,
+    get sessionId() {
+      return current.id;
+    },
+    get sessionFolder() {
+      return current.folder;
+    },
     reflect: reviewMemory,
     notices: [
       ...problems.map((problem) => `Skipped a skill: ${problem}`),
@@ -370,6 +489,13 @@ export async function createApp(options: AppOptions): Promise<App> {
     },
     repl: {
       commands,
+      currentSession: () => current.session,
+      prepare(message) {
+        if (pendingIntro === null) return message;
+        const intro = pendingIntro;
+        pendingIntro = null;
+        return `${intro}${message}`;
+      },
       async expand(name, args) {
         const skill = skills.find((candidate) => candidate.name === name);
         return skill === undefined ? null : skillMessage(skill, args);
@@ -444,4 +570,106 @@ async function realFolder(folder: string): Promise<string> {
 function firstSentence(text: string): string {
   const end = text.indexOf(". ");
   return end === -1 ? text.replace(/\.$/, "") : text.slice(0, end);
+}
+
+interface CurrentSession {
+  readonly id: string;
+  readonly folder: string;
+  readonly session: Session;
+  readonly log: SessionLog | undefined;
+  /** The session this one was compacted from. */
+  readonly from: string | null;
+  readonly startedAt: number;
+  /** The main model's last request: about how much context the session holds now. */
+  context: Usage | null;
+  total: Usage;
+  compactions: number;
+  readonly skills: Set<string>;
+  readonly memoryRead: Set<string>;
+}
+
+function track(state: CurrentSession, event: HarnessEvent, fromHelper: boolean): void {
+  switch (event.type) {
+    case "usage":
+      state.total = {
+        input: state.total.input + event.usage.input,
+        output: state.total.output + event.usage.output,
+        cached: state.total.cached + event.usage.cached,
+      };
+      if (!fromHelper) state.context = event.usage;
+      break;
+    case "compacted":
+      state.compactions++;
+      break;
+    case "tool_call": {
+      const input = event.call.input as Record<string, unknown>;
+      if (event.call.name === "load_skill" && typeof input.name === "string")
+        state.skills.add(input.name);
+      if (event.call.name === "memory_read" && typeof input.path === "string")
+        state.memoryRead.add(input.path);
+      break;
+    }
+  }
+}
+
+export interface StateView {
+  readonly current: CurrentSession;
+  readonly provider: ModelProvider;
+  readonly effort: Effort;
+  readonly workspace: string;
+  readonly todos: readonly string[];
+  readonly allowed: readonly string[];
+  readonly helpers: readonly string[];
+  readonly mcp: readonly string[];
+  readonly pendingIntro: boolean;
+  readonly now: number;
+}
+
+/** The /state report: one labelled line per part, and lists under their label. */
+export function formatState(view: StateView): string {
+  const { current } = view;
+  const number = (value: number) => value.toLocaleString("en-US");
+  const minutes = Math.floor((view.now - current.startedAt) / 60_000);
+  const rows: [string, string][] = [
+    [
+      "Session",
+      `${current.id}, ${minutes < 1 ? "started just now" : `${minutes} min old`}${current.from === null ? "" : `, compacted from ${current.from}`}`,
+    ],
+    [
+      "Model",
+      `${[view.provider.name, modelName(view.provider)].filter(Boolean).join(" ")}, effort ${view.effort}`,
+    ],
+    ["Workspace", view.workspace],
+    [
+      "Context",
+      current.context === null
+        ? "no model calls yet"
+        : `${number(current.context.input)} tokens in the last request (${number(current.context.cached)} cached)${current.compactions > 0 ? `, compacted by the provider ${current.compactions}×` : ""}`,
+    ],
+    [
+      "Tokens",
+      `${number(current.total.input)} in (${number(current.total.cached)} cached), ${number(current.total.output)} out this session, helpers included`,
+    ],
+    ["Messages", `${current.session.items.filter((item) => item.type === "user").length} from you`],
+    ["Plan", view.todos.length === 0 ? "none" : ""],
+    ["Skills", [...current.skills].join(", ") || "none loaded"],
+    ["Memory", [...current.memoryRead].join(", ") || "nothing read"],
+    ["Always", view.allowed.join("; ") || "nothing allowed yet"],
+    ["Helpers", view.helpers.join(", ") || "none"],
+    ["MCP", view.mcp.join(", ") || "no servers"],
+    ["Log", join(current.folder, "session.jsonl")],
+  ];
+  const width = Math.max(...rows.map(([label]) => label.length));
+  const lines: string[] = [];
+  for (const [label, value] of rows) {
+    lines.push(`  ${label.padEnd(width)}  ${value}`.trimEnd());
+    if (label === "Plan") for (const todo of view.todos) lines.push(`    ${todo}`);
+  }
+  let text = lines.join("\n");
+  if (view.pendingIntro) text += "\n(The summary from /compact goes in with your next message.)";
+  return `${text}\n`;
+}
+
+function modelName(provider: ModelProvider): string | null {
+  return "model" in provider ? String(provider.model) : null;
 }

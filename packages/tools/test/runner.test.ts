@@ -132,3 +132,41 @@ describe("createToolSet", () => {
     expect(() => createToolSet([echo, echo], context)).toThrow(DuplicateToolError);
   });
 });
+
+describe("allowed scopes", () => {
+  const poke = defineTool({
+    name: "poke",
+    description: "Pokes a target.",
+    access: "write",
+    input: z.object({ target: z.string() }),
+    approvalScope: (input) => input.target,
+    async run(input) {
+      return `poked ${input.target}`;
+    },
+  });
+
+  it('lists every "always" answer and forgets them all on request', async () => {
+    const answers: string[] = [];
+    const tools = createToolSet([poke], context, {
+      approve: async (request) => {
+        answers.push(request.tool);
+        return "always";
+      },
+    });
+    expect(tools.allowed()).toEqual([]);
+    await tools.execute([{ id: "1", name: "poke", input: { target: "a" } }], {} as never);
+    await tools.execute([{ id: "2", name: "poke", input: { target: "a" } }], {} as never);
+    await tools.execute([{ id: "3", name: "poke", input: { target: "b" } }], {} as never);
+    expect(answers).toHaveLength(2);
+    expect(tools.allowed()).toEqual([
+      { tool: "poke", scope: "a" },
+      { tool: "poke", scope: "b" },
+    ]);
+
+    expect(tools.forgetAllowed()).toBe(2);
+    expect(tools.allowed()).toEqual([]);
+    await tools.execute([{ id: "4", name: "poke", input: { target: "a" } }], {} as never);
+    expect(answers).toHaveLength(3);
+    expect(tools.forgetAllowed()).toBe(1);
+  });
+});
