@@ -202,8 +202,13 @@ export class MemoryStore {
   }
 }
 
+/** True when the text holds something shaped like a password, key or token. */
+export function looksLikeSecret(text: string): boolean {
+  return SECRET_PATTERNS.some((pattern) => pattern.test(text));
+}
+
 export function assertNoSecrets(text: string): void {
-  if (SECRET_PATTERNS.some((pattern) => pattern.test(text))) {
+  if (looksLikeSecret(text)) {
     throw new MemoryError(
       "That looks like a password, key or token. Memory never stores secrets, so nothing was saved.",
     );

@@ -1,7 +1,16 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createToolContext, createToolSet, Workspace } from "@harness/tools";
 import { afterEach, describe, expect, it } from "vitest";
-import { createLoadSkillTool, loadSkills, skillMessage, skillsPrompt } from "../src/skills.ts";
+import {
+  BUILT_IN_SKILLS_FOLDER,
+  createLoadSkillTool,
+  loadSkills,
+  SkillRegistry,
+  skillChangesNote,
+  skillMessage,
+  skillsPrompt,
+} from "../src/skills.ts";
 import { makeFolder } from "./helpers.ts";
 
 const skill = (name: string, description: string, body = "Do the thing.") =>
@@ -89,5 +98,60 @@ describe("skillMessage", () => {
     const message = await skillMessage(skills[0] as never, " fix the typo ");
     expect(message).toContain('<skill name="a">\nBe brief.\n</skill>');
     expect(message.endsWith("fix the typo")).toBe(true);
+  });
+});
+
+describe("SkillRegistry", () => {
+  it("sees new, changed and removed skills, and keeps hidden ones out", async () => {
+    const made = await makeFolder({
+      "s/keep/SKILL.md": skill("keep", "Stays"),
+      "s/edit/SKILL.md": skill("edit", "Before"),
+      "s/gone/SKILL.md": skill("gone", "Goes away"),
+      "s/hidden/SKILL.md": skill("hidden", "Never shown"),
+    });
+    cleanup = made.cleanup;
+    const folder = join(made.root, "s");
+    const { registry } = await SkillRegistry.load([{ folder, source: "user" }], ["hidden"]);
+    expect(registry.skills.map((known) => known.name)).toEqual(["edit", "gone", "keep"]);
+    expect(skillChangesNote(await registry.refresh())).toBeNull();
+
+    await mkdir(join(folder, "fresh"));
+    await writeFile(join(folder, "fresh/SKILL.md"), skill("fresh", "Brand new"));
+    await writeFile(join(folder, "edit/SKILL.md"), skill("edit", "After"));
+    await rm(join(folder, "gone"), { recursive: true });
+    const changes = await registry.refresh();
+    expect(changes.added.map((known) => known.name)).toEqual(["fresh"]);
+    expect(changes.changed.map((known) => known.description)).toEqual(["After"]);
+    expect(changes.removed).toEqual(["gone"]);
+    expect(skillChangesNote(changes)).toBe(
+      [
+        "[The skills changed since this session started. Load one with load_skill when a task matches it.",
+        "- new: fresh: Brand new",
+        "- updated: edit: After",
+        "- removed: gone",
+        "]",
+      ].join("\n"),
+    );
+    expect(registry.get("fresh")?.description).toBe("Brand new");
+    expect(registry.get("hidden")).toBeUndefined();
+  });
+});
+
+describe("built-in skills", () => {
+  it("all load, with names that match their folders", async () => {
+    const { skills, problems } = await loadSkills([
+      { folder: BUILT_IN_SKILLS_FOLDER, source: "built-in" },
+    ]);
+    expect(problems).toEqual([]);
+    expect(skills.map((known) => known.name)).toEqual([
+      "agent-creator",
+      "learn-from-session",
+      "skill-creator",
+      "skill-eval",
+      "skill-improver",
+      "study",
+      "tune-up",
+    ]);
+    for (const known of skills) expect(known.description).toMatch(/Use when/);
   });
 });

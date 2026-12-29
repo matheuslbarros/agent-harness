@@ -4,7 +4,10 @@ import { defineTool, type Tool, ToolError } from "@harness/tools";
 import { z } from "zod";
 import { parseFrontmatter } from "./frontmatter.ts";
 
-export type SkillSource = "user" | "project";
+export type SkillSource = "built-in" | "user" | "project";
+
+/** The skills that ship with the harness. A user or project skill with the same name wins. */
+export const BUILT_IN_SKILLS_FOLDER = join(import.meta.dirname, "..", "skills");
 
 export interface Skill {
   readonly name: string;
@@ -87,16 +90,112 @@ export async function readSkillBody(skill: Skill): Promise<string> {
   return parseFrontmatter(text).body.trim();
 }
 
-export function createLoadSkillTool(skills: readonly Skill[]): Tool {
-  const byName = new Map(skills.map((skill) => [skill.name, skill]));
+/** What the skill folders hold now, compared with the last look. */
+export interface SkillChanges {
+  readonly added: readonly Skill[];
+  readonly changed: readonly Skill[];
+  readonly removed: readonly string[];
+  readonly problems: readonly string[];
+}
+
+/**
+ * The skills a session can load. It starts from the folders' contents and can look again, so a
+ * skill written mid-session is usable at once without touching the frozen system prompt.
+ */
+export class SkillRegistry {
+  readonly folders: readonly SkillFolder[];
+  readonly #hidden: ReadonlySet<string>;
+  #byName: Map<string, Skill>;
+
+  private constructor(
+    folders: readonly SkillFolder[],
+    hidden: ReadonlySet<string>,
+    skills: readonly Skill[],
+  ) {
+    this.folders = folders;
+    this.#hidden = hidden;
+    this.#byName = new Map(skills.map((skill) => [skill.name, skill]));
+  }
+
+  /** Loads the folders; later folders win on a name clash. Hidden names are left out. */
+  static async load(
+    folders: readonly SkillFolder[],
+    hidden: readonly string[] = [],
+  ): Promise<{ registry: SkillRegistry; problems: readonly string[] }> {
+    const hiddenSet = new Set(hidden);
+    const { skills, problems } = await loadSkills(folders);
+    const shown = skills.filter((skill) => !hiddenSet.has(skill.name));
+    return { registry: new SkillRegistry(folders, hiddenSet, shown), problems };
+  }
+
+  get skills(): readonly Skill[] {
+    return [...this.#byName.values()];
+  }
+
+  get(name: string): Skill | undefined {
+    return this.#byName.get(name);
+  }
+
+  /** Looks at the folders again and says what changed since the last look. */
+  async refresh(): Promise<SkillChanges> {
+    const { skills, problems } = await loadSkills(this.folders);
+    const next = new Map(
+      skills.filter((skill) => !this.#hidden.has(skill.name)).map((skill) => [skill.name, skill]),
+    );
+    const added: Skill[] = [];
+    const changed: Skill[] = [];
+    for (const skill of next.values()) {
+      const before = this.#byName.get(skill.name);
+      if (before === undefined) added.push(skill);
+      else if (before.description !== skill.description || before.folder !== skill.folder)
+        changed.push(skill);
+    }
+    const removed = [...this.#byName.keys()].filter((name) => !next.has(name));
+    this.#byName = next;
+    return { added, changed, removed, problems };
+  }
+}
+
+/**
+ * A note for the model about skills that changed mid-session. It goes into the history, since
+ * the system prompt stays as the session began. Null when nothing changed.
+ */
+export function skillChangesNote(changes: SkillChanges): string | null {
+  const lines = [
+    ...changes.added.map((skill) => `- new: ${skill.name}: ${skill.description}`),
+    ...changes.changed.map((skill) => `- updated: ${skill.name}: ${skill.description}`),
+    ...changes.removed.map((name) => `- removed: ${name}`),
+  ];
+  if (lines.length === 0) return null;
+  return [
+    "[The skills changed since this session started. Load one with load_skill when a task matches it.",
+    ...lines,
+    "]",
+  ].join("\n");
+}
+
+/** Anything load_skill can look skills up in: a fixed list or a registry. */
+export interface SkillLookup {
+  readonly skills: readonly Skill[];
+  get(name: string): Skill | undefined;
+}
+
+export function createLoadSkillTool(source: readonly Skill[] | SkillLookup): Tool {
+  const lookup: SkillLookup = Array.isArray(source)
+    ? (() => {
+        const byName = new Map((source as readonly Skill[]).map((skill) => [skill.name, skill]));
+        return { skills: source as readonly Skill[], get: (name: string) => byName.get(name) };
+      })()
+    : (source as SkillLookup);
   return defineTool({
     name: "load_skill",
-    description: "Load the full instructions of a skill listed in the system prompt.",
+    description:
+      "Load the full instructions of a skill listed in the system prompt or in a later note.",
     input: z.object({ name: z.string().min(1).describe("The skill's name, as listed.") }),
     async run(input) {
-      const skill = byName.get(input.name);
+      const skill = lookup.get(input.name);
       if (skill === undefined) {
-        const names = [...byName.keys()].join(", ") || "none";
+        const names = lookup.skills.map((known) => known.name).join(", ") || "none";
         throw new ToolError(`There is no skill named "${input.name}". Skills: ${names}.`);
       }
       const others = (await listFiles(skill.folder)).filter((file) => file !== "SKILL.md");

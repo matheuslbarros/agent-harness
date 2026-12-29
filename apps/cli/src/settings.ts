@@ -7,11 +7,14 @@ export interface UserSettings {
   readonly allowedCommands: readonly string[];
   /** Sites web_fetch reads without asking, such as "docs.python.org". */
   readonly allowedDomains: readonly string[];
+  /** Load the skills that ship with the harness. Default true. */
+  readonly builtInSkills: boolean;
 }
 
 const SettingsFile = z.object({
   allowedCommands: z.array(z.string().min(1)).default([]),
   allowedDomains: z.array(z.string().min(1)).default([]),
+  builtInSkills: z.boolean().default(true),
 });
 
 /**
@@ -21,7 +24,7 @@ const SettingsFile = z.object({
 export async function loadUserSettings(
   path: string,
 ): Promise<{ settings: UserSettings; problem: string | null }> {
-  const empty = { allowedCommands: [], allowedDomains: [] };
+  const empty = { allowedCommands: [], allowedDomains: [], builtInSkills: true };
   let text: string;
   try {
     text = await readFile(path, "utf8");

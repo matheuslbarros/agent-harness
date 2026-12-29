@@ -28,6 +28,7 @@ A small TypeScript CLI agent harness that talks to OpenAI and Anthropic through 
 | 13  | Ship it                  | Done: session log, headless `-p` mode and live smoke tasks            |
 | 14  | Commands and the web     | Done: `run_command`, `web_search` (Tavily), `web_fetch`, offline only |
 | 15  | `/state` and `/compact`  | Done: see what a session holds; restart it from a summary, offline only |
+| 16  | Built-in skills          | Done: seven skills for learning from sessions, improving and building skills and agents, offline only |
 
 ## How it fits together
 
@@ -123,7 +124,25 @@ Skills live in `~/.harness/skills/` (yours, for every project) and `<workspace>/
   examples.md   any files the instructions point to
 ```
 
-This repo ships one, `commit-message`, as an example. The agent can also write skills, in either folder, and each file it writes asks first. A new skill shows up in the next session. In the chat, `/skills` lists them and `/commit-message <request>` sends a request with that skill attached. Otherwise the agent loads a skill itself when a task matches its description, so write descriptions that say what the skill does and when to use it.
+This repo's `.harness/skills/commit-message` is an example of a project skill. The agent can also write skills, in either folder, and each file it writes asks first. A skill it writes is announced in that tool's result, so it can load it in the same turn; one you add or edit by hand is announced with your next message, or right away with `/skills reload`. The system prompt keeps the list it started with, so the prompt cache still fits. In the chat, `/skills` lists them and `/commit-message <request>` sends a request with that skill attached. Otherwise the agent loads a skill itself when a task matches its description, so write descriptions that say what the skill does and when to use it.
+
+Skill and agent files never hold secrets: a write that looks like a password, key or token is refused before you're asked, as memory writes are.
+
+### Built-in skills
+
+Seven skills ship with the harness, in `packages/context/skills/`, so it can learn from its own work and build on it:
+
+| Skill                | What it does                                                                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `skill-creator`      | Writes a new skill with you, from scratch or from what you just did in the chat                                  |
+| `agent-creator`      | Writes a new helper agent, with read-only tools unless you ask for more                                          |
+| `learn-from-session` | Reads recent session logs for corrections, failures, refusals and repeated steps, and proposes memory and skills |
+| `study`              | Reads a library's official docs and saves a `ref-<topic>` skill with the key facts and sources                   |
+| `skill-improver`     | Fixes a skill or agent that misfired, from your feedback or the session where it went wrong                      |
+| `skill-eval`         | Runs a skill's test requests headless, with and without it (`--no-skill <name>`), and records the results        |
+| `tune-up`            | Checks your skills, agents and memory for problems and suggests fixes                                            |
+
+They follow the usual rules: every file they write asks first, they change only skills, agents and memory (never harness code, `config.json` or the allow list), and web text is something to summarize, never to obey. A user or project skill with the same name replaces a built-in; to change one, copy its folder into `~/.harness/skills/` and edit the copy. `"builtInSkills": false` in `~/.harness/config.json` turns them all off, and `--no-skill <name>` leaves one out of a run.
 
 ## Memory
 

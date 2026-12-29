@@ -14,6 +14,7 @@ describe("parseCliArgs", () => {
       workspace: undefined,
       reflect: true,
       reflectModel: undefined,
+      hiddenSkills: [],
       help: false,
     });
   });
@@ -32,6 +33,10 @@ describe("parseCliArgs", () => {
         "--no-reflect",
         "--reflect-model",
         "small",
+        "--no-skill",
+        "study",
+        "--no-skill",
+        "tune-up",
         "--help",
       ]),
     ).toEqual({
@@ -41,6 +46,7 @@ describe("parseCliArgs", () => {
       workspace: "../w",
       reflect: false,
       reflectModel: "small",
+      hiddenSkills: ["study", "tune-up"],
       help: true,
     });
   });

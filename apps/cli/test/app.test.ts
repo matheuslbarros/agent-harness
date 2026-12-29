@@ -459,3 +459,129 @@ describe("/compact", () => {
     expect(provider.requests).toHaveLength(0);
   });
 });
+
+describe("built-in skills and new skills mid-session", () => {
+  const skillFile = (name: string, description: string) =>
+    `---\nname: ${name}\ndescription: ${description}\n---\n\nDo it.\n`;
+
+  it("ships built-in skills that your own skill of the same name replaces", async () => {
+    await mkdir(join(base, "home/skills/study"), { recursive: true });
+    await writeFile(join(base, "home/skills/study/SKILL.md"), skillFile("study", "My own study"));
+    const { app, out } = await start(new FakeProvider([]), ["/skills"]);
+    expect(out()).toContain("/skill-creator  Writes a new skill");
+    expect(out()).toContain("(built-in)");
+    expect(out()).toContain("/study  My own study (user)");
+    expect(app.session.systemPrompt).toContain("- learn-from-session: ");
+  });
+
+  it("leaves them out when config.json says builtInSkills: false, or one by --no-skill", async () => {
+    await writeFile(join(base, "home/config.json"), JSON.stringify({ builtInSkills: false }));
+    const off = await start(new FakeProvider([]), []);
+    expect(off.app.session.systemPrompt).not.toContain("skill-creator");
+    await writeFile(join(base, "home/config.json"), "{}");
+    const app = await createApp({
+      provider: new FakeProvider([]),
+      workspaceFolder: join(base, "ws"),
+      effort: "low",
+      readLine: async () => null,
+      write: () => {},
+      home: join(base, "home"),
+      hiddenSkills: ["tune-up"],
+    });
+    expect(app.session.systemPrompt).toContain("- skill-eval: ");
+    expect(app.session.systemPrompt).not.toContain("- tune-up: ");
+  });
+
+  it("announces a skill the agent writes, so it loads in the same turn", async () => {
+    const path = join(base, "home/skills/haiku/SKILL.md");
+    const provider = new FakeProvider([
+      {
+        calls: [
+          {
+            id: "w",
+            name: "write_file",
+            input: { path, content: skillFile("haiku", "Answers in a haiku.") },
+          },
+        ],
+      },
+      { calls: [{ id: "l", name: "load_skill", input: { name: "haiku" } }] },
+      { text: "done" },
+    ]);
+    const { app } = await start(provider, ["make a haiku skill", "y"]);
+    const results = app.session.items.filter((item) => item.type === "tool_results");
+    const written = results[0]?.type === "tool_results" ? results[0].results[0] : undefined;
+    expect(written?.output).toContain("- new: haiku: Answers in a haiku.");
+    const loaded = results[1]?.type === "tool_results" ? results[1].results[0] : undefined;
+    expect(loaded?.isError).toBe(false);
+    expect(loaded?.output).toContain("Skill: haiku");
+  });
+
+  it("tells the agent about a skill you add by hand, with your next message", async () => {
+    const provider = new FakeProvider([{ text: "one" }, { text: "two" }]);
+    const lines = ["first", "/skills reload", "second"];
+    let out = "";
+    const readLine = async () => {
+      const line = lines.shift() ?? null;
+      if (line === "/skills reload") {
+        await mkdir(join(base, "home/skills/limerick"), { recursive: true });
+        await writeFile(
+          join(base, "home/skills/limerick/SKILL.md"),
+          skillFile("limerick", "Answers in a limerick."),
+        );
+      }
+      return line;
+    };
+    const app = await createApp({
+      provider,
+      workspaceFolder: join(base, "ws"),
+      effort: "low",
+      readLine,
+      write: (text) => {
+        out += text;
+      },
+      home: join(base, "home"),
+    });
+    await runRepl(
+      app.session,
+      readLine,
+      (text) => {
+        out += text;
+      },
+      app.repl,
+    );
+    expect(out).toContain("- new: limerick: Answers in a limerick.");
+    expect(out).toContain("The agent hears about this with your next message.");
+    const sent = provider.requests[1]?.history.at(-1);
+    expect(sent?.type === "user" && sent.text).toMatch(/- new: limerick: [^\n]*\n\]\n\nsecond$/);
+  });
+
+  it("refuses to write something shaped like a key into a skill or agent, before asking", async () => {
+    const provider = new FakeProvider([
+      {
+        calls: [
+          {
+            id: "k",
+            name: "write_file",
+            input: {
+              path: join(base, "home/agents/leaky.md"),
+              content: "api_key = sk-abcdefghijklmnopqrstuvwxyz",
+            },
+          },
+          {
+            id: "n",
+            name: "write_file",
+            input: { path: "notes.txt", content: "api_key = sk-abcdefghijklmnopqrstuvwxyz" },
+          },
+        ],
+      },
+      { text: "ok" },
+    ]);
+    const { app } = await start(provider, ["save it", "y"]);
+    const results = app.session.items.find((item) => item.type === "tool_results");
+    const [agent, notes] = results?.type === "tool_results" ? results.results : [];
+    expect(agent?.isError).toBe(true);
+    expect(agent?.output).toContain("Skills and agents never store secrets");
+    // One "y" was given: the refused write never asked, so the yes went to notes.txt.
+    expect(notes?.isError).toBe(false);
+  });
+});

@@ -128,6 +128,16 @@ Then type `/compact the README`, and after it ask `What were we doing before, an
 
 Expect: `Summarizing the session...`, then a `Compacted:` line with the new session id. `/state` now shows `compacted from <old id>`, a context of `no model calls yet` and a note that the summary goes in with your next message. The answer to your question should recall the earlier work and name the README as the focus. In `.harness/sessions/`, the old session's log ends with a `compacted_to` line and the new one starts with `"from"`.
 
+## 10. Built-in skills
+
+Type `/skills`: the seven built-ins are listed with `(built-in)`.
+
+Ask: `Make me a skill that answers in a haiku. Put it in my user skills.`
+
+Expect: the agent loads `skill-creator`, asks at most a couple of questions, then `write_file` to `~/.harness/skills/haiku/SKILL.md` with a diff. Answer `y`. Then ask `Use the haiku skill to describe this repo`: it loads `haiku` in the same session, without a restart.
+
+Then ask `What did we learn from my last sessions?`: it loads `learn-from-session`, reads a few files under `.harness/sessions/` and proposes lessons one at a time; answer `n` to any you don't want. Delete `~/.harness/skills/haiku` when you're done.
+
 ## If something fails
 
 Note which task, which provider and the error, and check the newest `session.jsonl`: it has every request item and tool result from the run. Errors that mention a schema, `strict`, a model id or a beta header are the likeliest live surprises, since those are the parts the offline tests can't prove.

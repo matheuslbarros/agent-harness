@@ -16,7 +16,7 @@ export interface ReplOptions {
   /** The session to send messages to, when a command can swap it (such as /compact). */
   readonly currentSession?: () => Session;
   /** Last change to a message before it goes to the model. */
-  readonly prepare?: (message: string) => string;
+  readonly prepare?: (message: string) => string | Promise<string>;
 }
 
 export function commandsHelp(commands: readonly ReplCommand[]): string {
@@ -76,7 +76,7 @@ export async function runRepl(
 
     try {
       const current = options.currentSession?.() ?? session;
-      await runTurn(current, options.prepare?.(message) ?? message);
+      await runTurn(current, (await options.prepare?.(message)) ?? message);
     } catch (error) {
       write(`\nError: ${errorText(error)}\n\n`);
     }

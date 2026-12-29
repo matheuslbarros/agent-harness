@@ -1,17 +1,20 @@
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { styleText } from "node:util";
 import {
   applyProposal,
+  BUILT_IN_SKILLS_FOLDER,
   createLoadSkillTool,
   describeProposal,
   harnessHome,
   loadAgents,
-  loadSkills,
+  looksLikeSecret,
   MemoryStore,
   memoryPrompt,
   memoryTools,
   projectFolder,
   reflect,
+  SkillRegistry,
+  skillChangesNote,
   skillMessage,
   skillsPrompt,
 } from "@harness/context";
@@ -22,6 +25,7 @@ import {
   type ModelProvider,
   Session,
   type ToolCall,
+  type ToolResult,
   type Usage,
 } from "@harness/core";
 import {
@@ -43,6 +47,8 @@ import {
   readTools,
   TodoList,
   type Tool,
+  type ToolContext,
+  ToolError,
   Workspace,
   writeTools,
 } from "@harness/tools";
@@ -83,6 +89,10 @@ export interface AppOptions {
   readonly providerForModel?: (model: string) => ModelProvider;
   /** Turns on web_search. Without it the tool is left out. */
   readonly tavilyApiKey?: string;
+  /** The skills that ship with the harness. null leaves them out. Defaults to the repo's folder. */
+  readonly builtInSkillsFolder?: string | null;
+  /** Skills to leave out of this session, by name, such as for a with-and-without test. */
+  readonly hiddenSkills?: readonly string[];
 }
 
 export interface App {
@@ -108,11 +118,34 @@ export const PROJECT_CONFIG_FILE = "harness.config.json";
 export async function createApp(options: AppOptions): Promise<App> {
   const home = options.home ?? harnessHome();
   const project = projectFolder(await realFolder(options.workspaceFolder));
+  const notices: string[] = [];
+  const { settings, problem } = await loadUserSettings(join(home, "config.json"));
+  if (problem !== null) notices.push(`Skipped the allow lists: ${problem}`);
+
+  // Built-in skills come first so a user or project skill with the same name replaces one.
+  const builtIn =
+    options.builtInSkillsFolder === undefined
+      ? BUILT_IN_SKILLS_FOLDER
+      : options.builtInSkillsFolder;
   const skillFolders = [
+    ...(builtIn === null || !settings.builtInSkills
+      ? []
+      : [{ folder: builtIn, source: "built-in" as const }]),
     { folder: join(home, "skills"), source: "user" as const },
     { folder: join(project, "skills"), source: "project" as const },
   ];
-  const { skills, problems } = await loadSkills(skillFolders);
+  const { registry, problems } = await SkillRegistry.load(skillFolders, options.hiddenSkills);
+  const reported = new Set(problems);
+  // What the skill folders held at the last look, so a new or changed skill can be announced.
+  async function skillNote(): Promise<string | null> {
+    const changes = await registry.refresh();
+    for (const found of changes.problems) {
+      if (reported.has(found)) continue;
+      reported.add(found);
+      options.write(`\nSkipped a skill: ${found}\n`);
+    }
+    return skillChangesNote(changes);
+  }
   const agentFolders = [join(home, "agents"), join(project, "agents")];
   const loadedAgents = await loadAgents(agentFolders);
 
@@ -132,15 +165,18 @@ export async function createApp(options: AppOptions): Promise<App> {
   const saveOutput: (call: ToolCall, output: string) => Promise<string> = (call, output) =>
     createOutputSaver(workspace, current.folder)(call, output);
 
-  const notices: string[] = [];
-  const { settings, problem } = await loadUserSettings(join(home, "config.json"));
-  if (problem !== null) notices.push(`Skipped the allow lists: ${problem}`);
-
+  // Skills and agents load into later sessions, so a key that slipped into one would spread.
+  const secretFreeFolders = [
+    join(home, "skills"),
+    join(home, "agents"),
+    join(project, "skills"),
+    join(project, "agents"),
+  ];
   const todos = new TodoList();
   todos.onChange((list) => options.write(renderTodos(list)));
   const tools: Tool[] = [
     ...readTools(),
-    ...writeTools(),
+    ...writeTools().map((tool) => keepSecretsOut(tool, secretFreeFolders)),
     createRunCommandTool({ allowed: settings.allowedCommands }),
     createWebFetchTool({ allowedDomains: settings.allowedDomains }),
     createWriteTodosTool(todos),
@@ -151,7 +187,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   } else {
     notices.push("web_search is off: add TAVILY_API_KEY to .env to turn it on.");
   }
-  if (skills.length > 0) tools.push(createLoadSkillTool(skills));
+  // Always there, since a skill can appear mid-session.
+  tools.push(createLoadSkillTool(registry));
 
   const connections =
     options.mcp === false ? [] : await startMcpServers(home, workspace.root, options, notices);
@@ -192,9 +229,26 @@ export async function createApp(options: AppOptions): Promise<App> {
   const today = options.today ?? new Date().toISOString().slice(0, 10);
   // Built once: a compacted session keeps the same prompt and tools, so the cache still fits.
   const systemPrompt = buildSystemPrompt(workspace.root, home, [
-    skillsPrompt(skills),
+    skillsPrompt(registry.skills),
     memoryPrompt(await memory.index(), today),
   ]);
+
+  // After a file change, look at the skill folders again: a skill the agent just wrote (with
+  // your approval) is announced in that tool result and can be loaded in the same turn.
+  async function executeAndAnnounce(
+    calls: readonly ToolCall[],
+    session: Session,
+  ): Promise<ToolResult[]> {
+    const results = await toolSet.execute(calls, session);
+    if (!calls.some((call) => call.name === "write_file" || call.name === "edit_file"))
+      return results;
+    const note = await skillNote();
+    if (note === null || results.length === 0) return results;
+    const last = results.length - 1;
+    return results.map((result, index) =>
+      index === last ? { ...result, output: `${result.output}\n\n${note}` } : result,
+    );
+  }
 
   function startSession(id: string, from: string | null): CurrentSession {
     const folder = join(sessionsFolder, id);
@@ -213,7 +267,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       provider: options.provider,
       systemPrompt,
       tools: toolSet.specs,
-      executeTools: toolSet.execute,
+      executeTools: executeAndAnnounce,
       effort: options.effort,
       ...(log === undefined ? {} : { onItem: (item: Item) => log.item(item) }),
     });
@@ -239,6 +293,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   let current = startSession(options.sessionId ?? newSessionId(), null);
   // The summary waits here until the next message, which carries it into the new session.
   let pendingIntro: string | null = null;
+  // Notes for the model that ride along with your next message, such as new skills.
+  let pendingNotes: string[] = [];
   // Chat from before a /compact that the memory review hasn't seen yet.
   let carried: Item[] = [];
 
@@ -322,11 +378,26 @@ export async function createApp(options: AppOptions): Promise<App> {
     },
     {
       name: "skills",
-      help: "list skills; type /<skill-name> <request> to use one",
-      run() {
+      usage: "/skills [reload]",
+      help: "list skills (type /<skill-name> <request> to use one); reload picks up new ones",
+      async run(args) {
+        if (args.trim() === "reload") {
+          const note = await skillNote();
+          if (note === null) {
+            options.write("No skill changed.\n");
+            return;
+          }
+          pendingNotes.push(note);
+          options.write(
+            `${note.split("\n").slice(1, -1).join("\n")}\nThe agent hears about this with your next message.\n`,
+          );
+          return;
+        }
+        if (args.trim() !== "") throw new Error("Usage: /skills [reload]");
+        const skills = registry.skills;
         if (skills.length === 0) {
           options.write(
-            `No skills yet. Add folders with a SKILL.md to ${skillFolders[0]?.folder} or ${skillFolders[1]?.folder}.\n`,
+            `No skills yet. Add folders with a SKILL.md to ${join(home, "skills")} or ${join(project, "skills")}.\n`,
           );
           return;
         }
@@ -490,14 +561,18 @@ export async function createApp(options: AppOptions): Promise<App> {
     repl: {
       commands,
       currentSession: () => current.session,
-      prepare(message) {
-        if (pendingIntro === null) return message;
-        const intro = pendingIntro;
+      async prepare(message) {
+        // A skill you added or edited by hand since the last look is announced here.
+        const note = await skillNote();
+        if (note !== null) pendingNotes.push(note);
+        const notes = pendingNotes.map((text) => `${text}\n\n`).join("");
+        pendingNotes = [];
+        const intro = pendingIntro ?? "";
         pendingIntro = null;
-        return `${intro}${message}`;
+        return `${intro}${notes}${message}`;
       },
       async expand(name, args) {
-        const skill = skills.find((candidate) => candidate.name === name);
+        const skill = registry.get(name);
         return skill === undefined ? null : skillMessage(skill, args);
       },
     },
@@ -672,4 +747,38 @@ export function formatState(view: StateView): string {
 
 function modelName(provider: ModelProvider): string | null {
   return "model" in provider ? String(provider.model) : null;
+}
+
+/**
+ * Refuses a file write that would put something shaped like a key into a skill or agent file,
+ * before you're asked to approve it.
+ */
+function keepSecretsOut(tool: Tool, folders: readonly string[]): Tool {
+  async function check(input: unknown, context: ToolContext): Promise<void> {
+    const fields = input as { path?: unknown; content?: unknown; new_string?: unknown };
+    const text = typeof fields.content === "string" ? fields.content : fields.new_string;
+    if (typeof fields.path !== "string" || typeof text !== "string" || !looksLikeSecret(text))
+      return;
+    const target = await context.workspace.resolveForWrite(fields.path);
+    const inside = (folder: string) => {
+      const path = relative(folder, target);
+      return path !== "" && !path.startsWith("..") && !isAbsolute(path);
+    };
+    if (folders.some(inside))
+      throw new ToolError(
+        "That looks like a password, key or token. Skills and agents never store secrets, so nothing was written.",
+      );
+  }
+  return {
+    ...tool,
+    async describe(input, context) {
+      await check(input, context);
+      if (tool.describe === undefined) throw new ToolError(`${tool.name} can't show a preview.`);
+      return tool.describe(input, context);
+    },
+    async run(input, context) {
+      await check(input, context);
+      return tool.run(input, context);
+    },
+  };
 }

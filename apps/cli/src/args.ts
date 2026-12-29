@@ -12,6 +12,8 @@ export interface CliOptions {
   readonly reflectModel: string | undefined;
   /** Headless mode: run this one request, print the answer and exit. */
   readonly prompt: string | undefined;
+  /** Skills to leave out of this run, such as for a with-and-without test. */
+  readonly hiddenSkills: readonly string[];
   readonly help: boolean;
 }
 
@@ -24,6 +26,7 @@ Options:
   --workspace <dir>   the folder the agent may read (default: the current folder)
   -p, --prompt <text> run one request with no chat and print the answer; the agent can read but
                       not change anything, since there's no one to approve
+  --no-skill <name>   leave this skill out (repeat for more), such as to test a run without it
   --no-reflect        skip the memory review when you leave with /exit
   --reflect-model <id>  model for that review; defaults are gpt-6.1-terra and claude-opus-5-5
   --help              show this message
@@ -41,6 +44,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     "no-reflect"?: boolean;
     "reflect-model"?: string;
     prompt?: string;
+    "no-skill"?: string[];
     help?: boolean;
   };
   try {
@@ -54,6 +58,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
         "no-reflect": { type: "boolean" },
         "reflect-model": { type: "string" },
         prompt: { type: "string", short: "p" },
+        "no-skill": { type: "string", multiple: true },
         help: { type: "boolean" },
       },
     }));
@@ -71,6 +76,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     reflect: !(values["no-reflect"] ?? false),
     reflectModel: values["reflect-model"],
     prompt: values.prompt,
+    hiddenSkills: values["no-skill"] ?? [],
     help: values.help ?? false,
   };
 }
